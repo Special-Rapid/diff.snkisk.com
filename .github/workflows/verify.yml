@@ -21,3 +21,12 @@ jobs:
           persist-credentials: false
       - name: Verify repository conventions
         run: bash .github/scripts/check-root.sh
+      - name: Verify Rust workspace
+        run: |
+          cargo fmt --all -- --check
+          cargo test --workspace --locked
+          cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Verify native comparison with generated inputs
+        run: |
+          cargo build --release --locked --bin line-diff-probe
+          python3 crates/diff-engine/benchmark.py --probe target/release/line-diff-probe --code-points 10000

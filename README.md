@@ -4,4 +4,4 @@
 
 diff.snkisk.com is a planned web app for comparing and merging large text files, backed by a reusable Rust diff engine.
 
-The first release will focus on handling large inputs and preserving the original text. The project is currently in planning.
+The first release will focus on handling large inputs and preserving the original text. The project is evaluating its core engine. See the [native Rust diff prototype](crates/diff-engine/README.md) for reproduction steps.
