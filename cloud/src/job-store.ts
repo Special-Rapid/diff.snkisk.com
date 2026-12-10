@@ -9,6 +9,8 @@ type Row = { record: string };
 
 const concurrency = 4;
 const daily = 40;
+const dailyPerNetwork = 4;
+const proofLifetime = 10 * 60_000;
 const day = 24 * 60 * 60_000;
 const recheckInterval = 15 * 60_000;
 
@@ -54,7 +56,14 @@ export class JobStore extends DurableObject<CloudEnv> {
     });
   }
 
-  async admit(id: string, hash: string, mode: Mode, sizes: Sizes) {
+  findAdmission(id: string, hash: string, mode: Mode, sizes: Sizes) {
+    const existing = this.authorized(id, hash);
+    if (!existing || mode !== existing.mode
+      || Object.entries(sizes).some(([slot, bytes]) => existing.uploads[slot as Slot]?.bytes !== bytes)) return null;
+    return view(existing, Date.now());
+  }
+
+  async admit(id: string, hash: string, principal: string, proofHash: string, mode: Mode, sizes: Sizes) {
     const now = Date.now();
     const result = this.ctx.storage.transactionSync(() => {
       const existing = this.get(id);
@@ -66,10 +75,27 @@ export class JobStore extends DurableObject<CloudEnv> {
         return { status: "accepted" as const, job: view(existing, now) };
       }
       const sql = this.ctx.storage.sql;
+      const usedProof = sql.exec<{ count: number }>(
+        "SELECT count(*) AS count FROM jobs WHERE created >= ? AND json_extract(record, '$.proofHash') = ?",
+        now - proofLifetime, proofHash,
+      ).one().count;
+      if (usedProof) return { status: "proof_used" as const };
       const active = sql.exec<{ count: number }>("SELECT count(*) AS count FROM jobs WHERE phase != 'cleaned'").one().count;
       const used = sql.exec<{ count: number }>("SELECT count(*) AS count FROM jobs WHERE created >= ?", now - day).one().count;
-      if (used >= daily || active >= concurrency) return { status: "busy" as const };
+      const narrow = sql.exec<{ count: number }>(
+        "SELECT count(*) AS count FROM jobs WHERE created >= ? AND json_extract(record, '$.principal') = ?",
+        now - day, principal,
+      ).one().count;
+      const owned = sql.exec<{ count: number }>(
+        "SELECT count(*) AS count FROM jobs WHERE phase != 'cleaned' AND json_extract(record, '$.principal') = ?",
+        principal,
+      ).one().count;
+      if (used >= daily || active >= concurrency || narrow >= dailyPerNetwork || owned >= 1) {
+        return { status: "busy" as const };
+      }
       const job = newJob(id, hash, mode, sizes, now);
+      job.principal = principal;
+      job.proofHash = proofHash;
       this.save(job);
       return { status: "accepted" as const, job: view(job, now) };
     });
@@ -163,6 +189,7 @@ export class JobStore extends DurableObject<CloudEnv> {
           current.retireAfter = checkAgain;
           current.hash = "";
           current.uploads = {};
+          if (current.created + proofLifetime <= now) delete current.proofHash;
           delete current.attempt;
           delete current.result;
           return true;

@@ -88,3 +88,5 @@ legend { font-size: 14px; padding: 0 4px; }
 
 .processing-control { display: inline-flex; align-items: center; gap: 5px; font-size: 14px; }
 .processing-control select { color: inherit; font: inherit; }
+
+.cloud-consent iframe { display: block; border: 0; width: min(100%, 320px); height: 78px; }

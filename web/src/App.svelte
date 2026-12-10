@@ -3,7 +3,7 @@
   import OfflineControl from "./OfflineControl.svelte";
   import Result from "./Result.svelte";
   import { compare } from "./engine";
-  import { cloudAvailable, compareInCloud } from "./cloud";
+  import { cloudVerificationOrigin, compareInCloud } from "./cloud";
   import type { Comparison, Mode, Revision } from "./engine";
 
   const baseSample = "利用案内\n\n当サービスのご利用にあたってのご案内です。\n\nお支払い方法\nご利用料金のお支払いは、以下の方法からお選びいただけます。\n- クレジットカード（VISA、Mastercard、JCB）\n- 銀行振込\n- コンビニ決済\n\n詳細はヘルプをご確認ください。";
@@ -19,6 +19,11 @@
   let message = $state("");
   let failed = $state(false);
   let cloudConsent = $state(false);
+  let proofFrame = $state<HTMLIFrameElement>();
+  let proof = $state("");
+  let checkError = $state(false);
+  let checkChannel = $state("");
+  let verificationOrigin = $state("");
   let checkingCloud = $state(false);
   let setting = $state<"automatic" | "local" | "cloud">("automatic");
   let inputGeneration = 0;
@@ -37,6 +42,8 @@
     message = "";
     failed = false;
     cloudConsent = false;
+    proof = "";
+    checkError = false;
     usesCloud = false;
   }
 
@@ -74,14 +81,36 @@
     const generation = inputGeneration;
     checkingCloud = true;
     try {
-      const available = navigator.onLine && await cloudAvailable();
+      const origin = navigator.onLine ? await cloudVerificationOrigin() : null;
       if (generation !== inputGeneration) return false;
-      if (available) cloudConsent = true;
-      return available;
+      if (!origin) return false;
+      verificationOrigin = origin;
+      checkChannel = crypto.randomUUID();
+      cloudConsent = true;
+      return true;
     } finally {
       checkingCloud = false;
     }
   }
+
+  function acceptCloudProof(event: MessageEvent) {
+    if (!cloudConsent || event.source !== proofFrame?.contentWindow || event.origin !== verificationOrigin
+      || event.data?.channel !== checkChannel) return;
+    if (event.data?.type === "cloud-check-ok" && typeof event.data.proof === "string"
+      && event.data.proof.length > 0 && event.data.proof.length <= 2048) {
+      proof = event.data.proof;
+      checkError = false;
+    } else if (["cloud-check-expired", "cloud-check-error"].includes(event.data?.type)) {
+      proof = "";
+      checkError = event.data.type === "cloud-check-error";
+    }
+  }
+
+  $effect(() => {
+    if (!cloudConsent || proof || checkError) return;
+    const timer = setTimeout(() => { checkError = true; }, 12000);
+    return () => clearTimeout(timer);
+  });
 
   const inputBlob = (side: Revision) => files[side] ?? new Blob([text[side]]);
 
@@ -106,7 +135,7 @@
     message = "クラウド処理は現在利用できません。";
   }
 
-  async function run(remote = false) {
+  async function run(remote = false, authorisation = "") {
     if (cloudConsent) compareButton.focus();
     invalidate();
     const controller = new AbortController();
@@ -115,7 +144,8 @@
     message = "比較しています。";
     try {
       const inputs = { base: inputBlob("base"), left: inputBlob("left"), right: inputBlob("right") };
-      const next = await (remote ? compareInCloud : compare)(mode, inputs, controller.signal);
+      const next = remote ? await compareInCloud(mode, inputs, controller.signal, authorisation)
+        : await compare(mode, inputs, controller.signal);
       if (running !== controller) return;
       result = next;
       message = "比較が完了しました。";
@@ -130,6 +160,8 @@
     }
   }
 </script>
+
+<svelte:window onmessage={acceptCloudProof} />
 
 <div class="workspace">
   <header class="masthead">
@@ -176,9 +208,13 @@
       <section class="cloud-consent" aria-labelledby="cloud-consent-heading">
         <h2 id="cloud-consent-heading">この入力をクラウドに送信しますか？</h2>
         <p>入力本文をこのサービスへ送信し、比較のために一時保存します。ジョブは作成から15分で失効します。機密情報の取り扱いには対応していません。</p>
-        <button class="primary" type="button" onclick={() => run(true)}>送信して比較</button>
+        <iframe bind:this={proofFrame} src={verificationOrigin + "/api/cloud/check?channel=" + checkChannel} sandbox="allow-scripts allow-same-origin"
+          referrerpolicy="no-referrer" title="クラウド利用の確認"></iframe>
+        {#if checkError}<p role="status">クラウド利用を確認できません。端末内で比較できます。</p>
+        {:else if !proof}<p role="status">クラウド利用を確認しています。</p>{/if}
+        <button class="primary" type="button" disabled={!proof} onclick={() => run(true, proof)}>送信して比較</button>
         <button type="button" onclick={() => run()}>端末内で比較</button>
-        <button type="button" onclick={() => { cloudConsent = false; compareButton.focus(); }}>閉じる</button>
+        <button type="button" onclick={() => { cloudConsent = false; proof = ""; checkError = false; compareButton.focus(); }}>閉じる</button>
       </section>
     {/if}
     {#if failed}

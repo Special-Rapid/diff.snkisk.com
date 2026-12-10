@@ -14,12 +14,15 @@ async function fetchCloud(path: string, options: RequestInit = {}): Promise<Resp
   return response;
 }
 
-export async function cloudAvailable() {
+export async function cloudVerificationOrigin(): Promise<string | null> {
   try {
     const response = await fetchCloud("/api/cloud/status", { signal: AbortSignal.timeout(4000) });
-    return (await response.json()).enabled === true;
+    const config = await response.json();
+    if (!config.enabled || typeof config.verificationOrigin !== "string") return null;
+    const url = new URL(config.verificationOrigin);
+    return url.origin !== location.origin ? url.origin : null;
   } catch {
-    return false;
+    return null;
   }
 }
 
@@ -64,7 +67,7 @@ function decodeResult(bytes: ArrayBuffer, mode: Mode, inputs: Inputs) {
 }
 
 /** Call only from the explicit consent action for the current set of inputs. */
-export async function compareInCloud(mode: Mode, inputs: Inputs, cancellation: AbortSignal): Promise<Comparison> {
+export async function compareInCloud(mode: Mode, inputs: Inputs, cancellation: AbortSignal, proof: string): Promise<Comparison> {
   const signal = AbortSignal.any([cancellation, AbortSignal.timeout(150_000)]);
   signal.throwIfAborted();
 
@@ -75,7 +78,7 @@ export async function compareInCloud(mode: Mode, inputs: Inputs, cancellation: A
   const sizes = Object.fromEntries(slots[mode].map((slot) => [slot, inputs[slot].size]));
   try {
     await fetchCloud(apiRoot, {
-      method: "POST", body: JSON.stringify({ id, mode, sizes, consent: true }),
+      method: "POST", body: JSON.stringify({ id, mode, sizes, consent: true, proof }),
       headers: { ...authorization, "Content-Type": "application/json" }, signal,
     });
     for (const revision of slots[mode]) {

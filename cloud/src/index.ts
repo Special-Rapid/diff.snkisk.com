@@ -1,5 +1,7 @@
 import { WorkflowEntrypoint } from "cloudflare:workers";
 import type { WorkflowEvent, WorkflowStep } from "cloudflare:workers";
+import { admissionConfigured, networkKey, originsConfigured, verifyVisitor } from "./admission.ts";
+import type { AdmissionSettings } from "./admission.ts";
 import { JobStore } from "./job-store.ts";
 import { DiffContainer } from "./container.ts";
 import { IO_TIMEOUT, manifest, slots } from "./state.ts";
@@ -8,7 +10,7 @@ import { publishInput, writeObject } from "./io.ts";
 
 export { JobStore, DiffContainer };
 
-interface Environment {
+interface Environment extends AdmissionSettings {
   CLOUD_ENABLED: string;
   JOB_INPUTS: R2Bucket;
   JOBS: DurableObjectNamespace<JobStore>;
@@ -26,10 +28,8 @@ function json(status: number, body: unknown): Response {
   return Response.json(body, { status, headers: responseHeaders });
 }
 
-async function capabilityHash(request: Request): Promise<string | null> {
-  const token = request.headers.get("Authorization")?.match(/^Bearer ([a-f0-9]{64})$/)?.[1];
-  if (!token) return null;
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
+async function hashValue(value: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
@@ -62,11 +62,33 @@ export class ComparisonWorkflow extends WorkflowEntrypoint<Environment, Payload>
   }
 }
 
-async function api(request: Request, url: URL, env: Environment): Promise<Response> {
+function cloudEnabled(env: Environment): boolean {
+  return env.CLOUD_ENABLED === "true" && admissionConfigured(env);
+}
+
+async function verificationRoute(request: Request, url: URL, env: Environment): Promise<Response> {
+  if (!cloudEnabled(env) || request.method !== "GET") return json(404, { error: "not_found" });
+  if (url.pathname === "/cloud-check.js") return env.ASSETS.fetch(request);
+  if (url.pathname !== "/api/cloud/check") return json(404, { error: "not_found" });
+  return new Response(`<!doctype html><html lang="ja"><meta charset="utf-8">
+    <title>クラウド利用の確認</title>
+    <div id="check" data-sitekey="${env.TURNSTILE_SITEKEY}" data-parent="${env.APP_ORIGIN}"></div>
+    <script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit" defer></script>
+    <script src="/cloud-check.js" defer></script>`, {
+    headers: {
+      ...responseHeaders, "Content-Type": "text/html;charset=UTF-8",
+      "Content-Security-Policy": "default-src 'none'; script-src 'self' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; connect-src https://challenges.cloudflare.com; style-src 'unsafe-inline'; frame-ancestors " + env.APP_ORIGIN + "; form-action 'none'",
+      "Referrer-Policy": "no-referrer",
+    },
+  });
+}
+
+async function api(request: Request, url: URL, env: Environment, verify: typeof verifyVisitor): Promise<Response> {
+  const enabled = cloudEnabled(env) && url.origin === env.APP_ORIGIN;
   if (url.pathname === "/api/cloud/status" && request.method === "GET") {
-    return json(200, { enabled: env.CLOUD_ENABLED === "true" });
+    return json(200, { enabled, verificationOrigin: enabled ? env.TURNSTILE_ORIGIN : undefined });
   }
-  if (env.CLOUD_ENABLED !== "true") return json(404, { error: "cloud_disabled" });
+  if (!enabled) return json(404, { error: "cloud_disabled" });
   const origin = request.headers.get("Origin");
   if ((origin && origin !== url.origin) || (request.method !== "GET" && !origin)
     || request.headers.get("Sec-Fetch-Site") === "cross-site") {
@@ -79,22 +101,31 @@ async function api(request: Request, url: URL, env: Environment): Promise<Respon
   const { success } = await env.JOB_RATE.limit({ key: rateKey + client, delta });
   if (!success) return json(429, { error: "rate_limited" });
 
-  const hash = await capabilityHash(request);
-  if (!hash) return json(401, { error: "capability_required" });
+  const token = request.headers.get("Authorization")?.match(/^Bearer ([a-f0-9]{64})$/)?.[1];
+  if (!token) return json(401, { error: "capability_required" });
+  const hash = await hashValue(token);
   const jobs = store(env);
   if (url.pathname === "/api/jobs" && request.method === "POST") {
     const length = Number(request.headers.get("Content-Length"));
-    if (!Number.isSafeInteger(length) || length <= 0 || length > 2048) {
+    if (!Number.isSafeInteger(length) || length <= 0 || length > 4096) {
       return json(400, { error: "invalid_manifest" });
     }
-    let body: { id?: string; consent?: boolean; mode?: unknown; sizes?: unknown };
+    let body: { id?: string; consent?: boolean; mode?: unknown; sizes?: unknown; proof?: unknown };
     try { body = await request.json(); } catch { return json(400, { error: "invalid_manifest" }); }
     if (!body || body.consent !== true) return json(400, { error: "consent_required" });
     const input = manifest(body.mode, body.sizes);
     if (!input || typeof body.id !== "string" || !jobIdFormat.test(body.id)) {
       return json(400, { error: "invalid_manifest" });
     }
-    const accepted = await jobs.admit(body.id, hash, input.mode, input.sizes);
+    const existing = await jobs.findAdmission(body.id, hash, input.mode, input.sizes);
+    if (existing) return json(201, existing);
+    if (typeof body.proof !== "string" || !body.proof || body.proof.length > 2048
+      || !(await verify(body.proof, body.id, new URL(env.TURNSTILE_ORIGIN ?? "").hostname, env.TURNSTILE_SECRET ?? ""))) {
+      return json(403, { error: "verification_required" });
+    }
+    const [principal, proofHash] = await Promise.all([networkKey(client, env.ADMISSION_SALT ?? ""), hashValue(body.proof)]);
+    const accepted = await jobs.admit(body.id, hash, principal, proofHash, input.mode, input.sizes);
+    if (accepted.status === "proof_used") return json(403, { error: "verification_required" });
     if (accepted.status === "accepted") return json(201, accepted.job);
     return json(accepted.status === "busy" ? 429 : 404, { error: accepted.status });
   }
@@ -161,14 +192,24 @@ async function api(request: Request, url: URL, env: Environment): Promise<Respon
   return json(404, { error: "not_found" });
 }
 
-export default {
-  async fetch(request: Request, env: Environment): Promise<Response> {
-    const url = new URL(request.url);
-    if (!url.pathname.startsWith("/api/")) return env.ASSETS.fetch(request);
-    try {
-      return await api(request, url, env);
-    } catch {
-      return json(503, { error: "cloud_unavailable" });
-    }
-  },
-} satisfies ExportedHandler<Environment>;
+export function createWorker(verify = verifyVisitor): ExportedHandler<Environment> {
+  return {
+    async fetch(request: Request, env: Environment): Promise<Response> {
+      const url = new URL(request.url);
+      try {
+        if (url.origin === env.TURNSTILE_ORIGIN) return await verificationRoute(request, url, env);
+        if (url.pathname.startsWith("/api/")) return await api(request, url, env, verify);
+        const assets = await env.ASSETS.fetch(request);
+        const policy = assets.headers.get("Content-Security-Policy");
+        if (url.pathname !== "/" || !policy || url.origin !== env.APP_ORIGIN || !originsConfigured(env)) return assets;
+        const response = new Response(assets.body, assets);
+        response.headers.set("Content-Security-Policy", policy.replace("frame-src 'none'", "frame-src " + env.TURNSTILE_ORIGIN));
+        return response;
+      } catch {
+        return json(503, { error: "cloud_unavailable" });
+      }
+    },
+  };
+}
+
+export default createWorker();

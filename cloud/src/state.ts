@@ -18,6 +18,8 @@ export interface Upload {
 export interface Job {
   id: string;
   hash: string;
+  principal?: string;
+  proofHash?: string;
   mode: Mode;
   phase: Phase;
   created: number;

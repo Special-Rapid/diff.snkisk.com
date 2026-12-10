@@ -61,9 +61,9 @@ jobs:
           npm ci --prefix cloud
           npm run --prefix cloud check
           npm test --prefix cloud
-          cloud/node_modules/.bin/wrangler dev --config cloud/wrangler.jsonc \
-            --ip 127.0.0.1 --port 19823 --persist-to "$RUNNER_TEMP/diff-state" \
-            --var CLOUD_ENABLED:true > "$RUNNER_TEMP/diff-cloud.log" 2>&1 &
+          node cloud/scripts/smoke-config.mjs "$RUNNER_TEMP/diff-config.json"
+          cloud/node_modules/.bin/wrangler dev --config "$RUNNER_TEMP/diff-config.json" \
+            --ip 127.0.0.1 --port 19823 --persist-to "$RUNNER_TEMP/diff-state" > "$RUNNER_TEMP/diff-cloud.log" 2>&1 &
           server=$!
           trap 'kill "$server" 2>/dev/null || true' EXIT
           for attempt in {1..75}; do

@@ -4,9 +4,13 @@ import { randomBytes, randomUUID } from "node:crypto";
 // Run against a fresh, local Wrangler instance with Cloud processing enabled.
 const origin = "http://127.0.0.1:" + (process.argv[2] ?? "19823");
 const root = origin + "/api/jobs";
+let fixtureNetwork = 0;
 
 async function request(url, token, method = "GET", body, requestOrigin = origin) {
-  const headers = { Authorization: "Bearer " + token };
+  const headers = {
+    Authorization: "Bearer " + token,
+    "CF-Connecting-IP": "192.0.2." + fixtureNetwork,
+  };
   if (method !== "GET") headers.Origin = requestOrigin;
   return fetch(url, { method, body, headers, signal: AbortSignal.timeout(60000) });
 }
@@ -16,6 +20,7 @@ const buffers = (values) => Object.fromEntries(
 );
 
 async function compare(mode, input, expected, confirmGates = false) {
+  fixtureNetwork += 1;
   const id = randomUUID();
   const token = randomBytes(32).toString("hex");
   const wrongToken = randomBytes(32).toString("hex");
@@ -27,11 +32,21 @@ async function compare(mode, input, expected, confirmGates = false) {
       assert.equal((await request(root, token, "POST", JSON.stringify({ id, mode, sizes, consent: true }),
         "https://invalid.example")).status, 403);
     }
-    const admitted = JSON.stringify({ id, mode, sizes, consent: true });
+    if (confirmGates) {
+      assert.equal((await request(root, token, "POST", JSON.stringify({ id, mode, sizes, consent: true }))).status, 403);
+    }
+    const admitted = JSON.stringify({ id, mode, sizes, consent: true, proof: "fixture-" + id });
     assert.equal((await request(root, token, "POST", admitted)).status, 201);
     if (confirmGates) {
       assert.equal((await request(root, token, "POST", admitted)).status, 201);
       assert.equal((await request(url + "/status", wrongToken)).status, 404);
+      const differentId = randomUUID();
+      const reusedProof = JSON.stringify({ id: differentId, mode, sizes, consent: true, proof: "fixture-" + id });
+      assert.equal((await request(root, wrongToken, "POST", reusedProof)).status, 403);
+      const sameNetwork = JSON.stringify({
+        id: differentId, mode, sizes, consent: true, proof: "fixture-" + differentId,
+      });
+      assert.equal((await request(root, wrongToken, "POST", sameNetwork)).status, 429);
     }
     for (const [slot, value] of Object.entries(input)) {
       assert.equal((await request(url + "/inputs/" + slot, token, "PUT", value)).status, 204);
@@ -58,6 +73,11 @@ async function compare(mode, input, expected, confirmGates = false) {
   } finally {
     assert.equal((await request(url + "/cancel", token, "POST")).status, 200);
     assert.equal((await request(url + "/result", token)).status, 404);
+    if (confirmGates) {
+      const other = randomUUID();
+      const body = JSON.stringify({ id: other, mode, sizes, consent: true, proof: "fixture-" + other });
+      assert.equal((await request(root, wrongToken, "POST", body)).status, 429);
+    }
   }
 }
 
