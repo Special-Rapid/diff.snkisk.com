@@ -3,7 +3,7 @@ const prefix = "diff-shell-";
 const cacheName = prefix + BUILD.version;
 const paths = Object.keys(BUILD.assets);
 const metadata = new Request(new URL("/.diff-shell-manifest", self.location.origin));
-const assetPath = /^\/assets\/(?:index|engine\.worker|diff_wasm_bg)-[A-Za-z0-9_-]+\.(?:css|js|wasm)$/;
+const assetPath = /^\/assets\/[A-Za-z0-9_.-]+-[A-Za-z0-9_-]+\.(?:css|js|wasm)$/;
 
 let pending = Promise.resolve();
 const serialize = (operation) => {
