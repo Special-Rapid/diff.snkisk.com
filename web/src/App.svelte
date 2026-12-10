@@ -1,5 +1,6 @@
 <script lang="ts">
   import InputPane from "./InputPane.svelte";
+  import OfflineControl from "./OfflineControl.svelte";
   import Result from "./Result.svelte";
   import { compare } from "./engine";
   import type { Comparison, Mode, Revision } from "./engine";
@@ -102,6 +103,7 @@
         </button>
         <button type="button" onclick={example}>サンプル</button>
       </div>
+      <OfflineControl />
       <span class="encoding">文字コード：UTF-8</span>
     </div>
     {#if failed}
