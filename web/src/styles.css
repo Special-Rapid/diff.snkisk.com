@@ -81,3 +81,10 @@ legend { font-size: 14px; padding: 0 4px; }
   .diff-column { border-inline-end: 0; border-bottom: 1px solid var(--subtle); }
   .diff-column:last-child { border-bottom: 0; }
 }
+
+.cloud-consent { margin-top: 12px; padding: 16px; border: 1px solid var(--stroke); background: var(--paper); }
+.cloud-consent p { margin: 8px 0 12px; }
+.cloud-consent button + button { margin-left: 8px; }
+
+.processing-control { display: inline-flex; align-items: center; gap: 5px; font-size: 14px; }
+.processing-control select { color: inherit; font: inherit; }
