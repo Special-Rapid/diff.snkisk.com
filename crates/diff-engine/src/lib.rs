@@ -127,6 +127,15 @@ pub fn compare_lines<'input>(
     )?;
 
     check_cancelled(cancelled)?;
+    if let Some(shared) = only_shared_line(&input, cancelled)? {
+        let changes =
+            match_repeated_line(&input, shared, &before_offsets, &after_offsets, cancelled)?;
+        return Ok(LineDiff {
+            before,
+            after,
+            changes,
+        });
+    }
     let diff = Diff::compute(Algorithm::Histogram, &input);
     check_cancelled(cancelled)?;
 
@@ -144,6 +153,99 @@ pub fn compare_lines<'input>(
         after,
         changes,
     })
+}
+
+// If there is only one shared token, every possible matching line must be
+// that token. Matching its occurrences in order maximizes the common lines.
+fn only_shared_line(
+    input: &InternedInput<&str>,
+    cancelled: &mut impl FnMut() -> bool,
+) -> Result<Option<Token>, DiffError> {
+    let mut before = vec![false; input.interner.num_tokens() as usize];
+    for &token in &input.before {
+        check_cancelled(cancelled)?;
+        before[token.0 as usize] = true;
+    }
+    let mut shared = None;
+    for &token in &input.after {
+        check_cancelled(cancelled)?;
+        if before[token.0 as usize] {
+            if shared.is_some_and(|previous| previous != token) {
+                return Ok(None);
+            }
+            shared = Some(token);
+        }
+    }
+    Ok(shared)
+}
+
+fn match_repeated_line(
+    input: &InternedInput<&str>,
+    token: Token,
+    before_offsets: &[usize],
+    after_offsets: &[usize],
+    cancelled: &mut impl FnMut() -> bool,
+) -> Result<Vec<Change>, DiffError> {
+    let mut prefix = 0;
+    for (before, after) in input.before.iter().zip(&input.after) {
+        check_cancelled(cancelled)?;
+        if before != after {
+            break;
+        }
+        prefix += 1;
+    }
+    let mut suffix = 0;
+    for (before, after) in input.before[prefix..]
+        .iter()
+        .rev()
+        .zip(input.after[prefix..].iter().rev())
+    {
+        check_cancelled(cancelled)?;
+        if before != after {
+            break;
+        }
+        suffix += 1;
+    }
+    let before_end = input.before.len() - suffix;
+    let after_end = input.after.len() - suffix;
+    let mut before = prefix;
+    let mut after = prefix;
+    let mut changes = Vec::new();
+    loop {
+        let before_match = next_match(&input.before, before..before_end, token, cancelled)?;
+        let after_match = next_match(&input.after, after..after_end, token, cancelled)?;
+        let (before_gap_end, after_gap_end) = match (before_match, after_match) {
+            (Some(left), Some(right)) => (left, right),
+            _ => (before_end, after_end),
+        };
+        if before_gap_end != before || after_gap_end != after {
+            changes.push(Change {
+                before: before_offsets[before]..before_offsets[before_gap_end],
+                after: after_offsets[after]..after_offsets[after_gap_end],
+            });
+        }
+        if before_gap_end == before_end {
+            break;
+        }
+        (before, after) = (before_gap_end + 1, after_gap_end + 1);
+    }
+    check_cancelled(cancelled)?;
+    Ok(changes)
+}
+
+fn next_match(
+    tokens: &[Token],
+    range: Range<usize>,
+    token: Token,
+    cancelled: &mut impl FnMut() -> bool,
+) -> Result<Option<usize>, DiffError> {
+    for (offset, &candidate) in tokens[range.clone()].iter().enumerate() {
+        check_cancelled(cancelled)?;
+        if candidate == token {
+            return Ok(Some(range.start + offset));
+        }
+    }
+    Ok(None)
 }
 
 fn checked_text(input: &[u8], side: Side) -> Result<&str, DiffError> {
@@ -282,6 +384,33 @@ mod tests {
                 },
             ],
         );
+    }
+
+    #[test]
+    fn pairs_uneven_occurrences_and_preserves_the_shared_suffix() {
+        assert_comparison(
+            "a\nx\na\nx\na\n",
+            "a\ny\na\n",
+            &[Change {
+                before: 2..8,
+                after: 2..4,
+            }],
+        );
+    }
+
+    #[test]
+    fn does_not_force_position_matches_for_a_rotation() {
+        let before = "a\nx\na\ny\na\nz\n";
+        let after = "a\ny\na\nz\na\nx\n";
+        let input = InternedInput::new(before, after);
+        assert_eq!(only_shared_line(&input, &mut || false).unwrap(), None);
+        let diff = compare_lines(before.as_bytes(), after.as_bytes(), 100, &mut || false).unwrap();
+        let mut bytes = Vec::new();
+        diff.reconstruct(Side::After, &mut || false, |part| {
+            bytes.extend_from_slice(part)
+        })
+        .unwrap();
+        assert_eq!(bytes, after.as_bytes());
     }
 
     #[test]
