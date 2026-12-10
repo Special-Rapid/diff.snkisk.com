@@ -33,3 +33,40 @@ pub fn verified_line_ranges(
         })
         .collect())
 }
+
+/// Packed blocks contain base, left, and right start/end byte offsets followed
+/// by a kind (unchanged, left, right, identical, or conflict).
+#[wasm_bindgen]
+pub fn verified_merge_ranges(
+    base: &[u8],
+    left: &[u8],
+    right: &[u8],
+    max_lines: u32,
+) -> Result<Vec<u32>, JsError> {
+    use diff_engine::merge::{MergeKind, plan_merge};
+
+    let plan = plan_merge(base, left, right, max_lines as usize, &mut || false)
+        .map_err(|error| JsError::new(&error.to_string()))?;
+    Ok(plan
+        .blocks()
+        .iter()
+        .flat_map(|block| {
+            let kind = match block.kind {
+                MergeKind::Unchanged => 0,
+                MergeKind::Left => 1,
+                MergeKind::Right => 2,
+                MergeKind::Identical => 3,
+                MergeKind::Conflict => 4,
+            };
+            [
+                block.base.start as u32,
+                block.base.end as u32,
+                block.left.start as u32,
+                block.left.end as u32,
+                block.right.start as u32,
+                block.right.end as u32,
+                kind,
+            ]
+        })
+        .collect())
+}
