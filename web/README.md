@@ -17,3 +17,7 @@ npm run --prefix web dev
 ```
 
 Run `npm run --prefix web check` and `npm run --prefix web build` for type checking and a production build. For browser smoke testing, load the sample, compare it in both modes, advance between changes, resolve the three-way conflict and save the result.
+
+## Prepare for offline use
+
+Serve a production build over HTTPS or localhost. Select **オフラインの準備** and follow the reload status. Preparation verifies and caches only the HTML, JavaScript, CSS, worker, and WASM assets for that build. An older open tab can keep its active worker while a newer worker waits to take over. If the network is unavailable before the new version is prepared, the active worker opens a complete saved version and reads its original assets. The removal control clears this application's offline copies. Input, filenames, and comparison output are kept out of Cache Storage and are never queued for later transmission.
