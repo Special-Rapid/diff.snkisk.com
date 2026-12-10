@@ -2,7 +2,7 @@
 
 This crate evaluates UTF-8 line diffing in native Rust. Line terminators and original UTF-8 bytes are preserved. A changed line is reported at line granularity, even when a change affects only one character.
 
-The algorithm maps Histogram hunks to byte ranges. The probe applies changes in both directions, verifies the reconstructed bytes and SHA-256 digests, and reports only measurements and digests. It never publishes or transmits the input text.
+The algorithm maps line changes to byte ranges. When only one distinct line is shared between the inputs, it pairs that line's occurrences in order while preserving any equal prefix and suffix. Other inputs use Histogram. The probe applies changes in both directions, verifies the reconstructed bytes and SHA-256 digests, and reports only measurements and digests. It never publishes or transmits the input text.
 
 ## Reproduce
 

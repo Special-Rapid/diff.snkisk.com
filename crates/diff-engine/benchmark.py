@@ -143,7 +143,7 @@ def main():
     probe = options.probe.resolve(strict=True)
     print(json.dumps({
         "platform": platform.platform(), "machine": platform.machine(),
-        "algorithm": "Histogram", "input_generator": "deterministic fixed patterns",
+        "algorithm": "Histogram with single-shared-line matching", "input_generator": "deterministic fixed patterns",
     }), flush=True)
     successes = True
     with tempfile.TemporaryDirectory(prefix="line-diff-bench-") as directory:
