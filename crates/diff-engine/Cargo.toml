@@ -1,0 +1,9 @@
+[package]
+name = "diff-engine"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+imara-diff = { version = "0.2.0", default-features = false }
+sha2 = { version = "0.11.3", default-features = false }
