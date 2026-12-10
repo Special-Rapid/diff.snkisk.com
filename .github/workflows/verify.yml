@@ -31,3 +31,9 @@ jobs:
           python3 -B -m unittest discover -s crates/diff-engine -p 'test_benchmark.py'
           cargo build --release --locked --bin line-diff-probe
           python3 crates/diff-engine/benchmark.py --probe target/release/line-diff-probe --code-points 10000
+      - name: Verify WASM target
+        run: |
+          rustup target add wasm32-unknown-unknown
+          cargo clippy --locked -p diff-wasm --target wasm32-unknown-unknown -- -D warnings
+          cargo build --release --locked -p diff-wasm --target wasm32-unknown-unknown
+          for script in crates/diff-wasm/probe/*.mjs; do node --check "$script"; done
