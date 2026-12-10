@@ -8,6 +8,22 @@
   let loading = $state(false);
   let snippets = $state<Awaited<ReturnType<typeof preview>>[]>([]);
   let previewError = $state(false);
+  let showMarkdown = $state(false);
+  let markdownModule = $state<Awaited<ReturnType<typeof loadMarkdown>>>();
+  let markdownError = $state(false);
+
+  const loadMarkdown = () => import("./MarkdownExcerpt.svelte");
+
+  async function toggleMarkdown() {
+    showMarkdown = !showMarkdown;
+    if (!showMarkdown || markdownModule) return;
+    markdownError = false;
+    try {
+      markdownModule = await loadMarkdown();
+    } catch {
+      markdownError = true;
+    }
+  }
 
   const edits = $derived(changedBlocks(result));
   const index = $derived(edits[active]);
@@ -67,6 +83,9 @@
     <div class="result-actions">
       <button type="button" disabled={active === 0} onclick={() => active -= 1}>前へ</button>
       <button type="button" disabled={active + 1 >= edits.length} onclick={() => active += 1}>次へ</button>
+      {#if edits.length > 0}
+        <button type="button" aria-pressed={showMarkdown} onclick={toggleMarkdown}>Markdownプレビュー</button>
+      {/if}
       <button type="button" class="primary" disabled={unresolved > 0} onclick={save}>保存</button>
     </div>
   </header>
@@ -76,6 +95,14 @@
     {:else if loading}
       <p class="empty" role="status">差分を表示しています。</p>
     {:else}
+      {#if showMarkdown}
+        <p class="empty" role="status">
+          {#if markdownError}プレビューを開けませんでした。差分は原文で表示しています。
+          {:else if !markdownModule}プレビューを読み込んでいます。
+          {:else}変更箇所の抜粋をMarkdownとして表示しています。
+          {/if}
+        </p>
+      {/if}
       <div class="diff-columns" class:three={result.mode === 3}>
         {#each snippets as part, number}
           <div class="diff-column">
@@ -83,7 +110,11 @@
             <pre class="context">{part.before}</pre>
             <div class="change" class:removed={number === 0} class:added={number > 0}>
               <span aria-hidden="true">{number === 0 ? "−" : "+"}</span>
-              <pre>{part.changed || "（この側にテキストなし）"}</pre>
+              {#if showMarkdown && markdownModule && part.changed}
+                <markdownModule.default text={part.changed} />
+              {:else}
+                <pre>{part.changed || "（この側にテキストなし）"}</pre>
+              {/if}
             </div>
             {#if part.truncated}<p class="limit">表示は先頭4 KiBまで</p>{/if}
             <pre class="context">{part.after}</pre>
