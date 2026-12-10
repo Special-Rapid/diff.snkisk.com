@@ -14,6 +14,6 @@ cargo build --release --locked --bin line-diff-probe
 python3 crates/diff-engine/benchmark.py --probe target/release/line-diff-probe
 ```
 
-The deterministic corpus includes ASCII, Japanese, four-byte Unicode characters, combining characters, repeated and fully changed lines, a very long single line, BOM, and mixed line endings. Each case reports byte, code point and line counts, hashes, changed bytes, wall time, read/diff/verification times, and the child process's peak resident memory. Range size measures in-memory change ranges, independent of input storage.
+The deterministic corpus includes ASCII, Japanese, four-byte Unicode characters, combining characters, repeated and fully changed lines, a very long single line, BOM, and mixed line endings. Each case reports byte, code point and line counts, hashes, changed bytes, wall time, read/diff/verification times, and the child process's peak resident memory. A lightweight supervisor launches the probe in a separate process so the generator's resident memory is excluded from the measurement. Range size measures in-memory change ranges, independent of input storage.
 
 The benchmark deadline stops an individual probe process and marks that result incomplete. An optional RSS budget also checks sampled process RSS and the reported peak. Sampling may miss a short-lived overrun before the process is stopped. The engine checks cooperative cancellation around the library computation. The probe supervisor provides cancellation during that computation.
