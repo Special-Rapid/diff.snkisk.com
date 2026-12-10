@@ -13,7 +13,7 @@ jobs:
   root:
     name: Root checks
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 8
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -53,3 +53,26 @@ jobs:
           npm run --prefix web check
           npm test --prefix web
           npm run --prefix web build
+      - name: Verify local Cloudflare comparison
+        env:
+          WRANGLER_HIDE_BANNER: "true"
+          WRANGLER_SEND_METRICS: "false"
+        run: |
+          npm ci --prefix cloud
+          npm run --prefix cloud check
+          npm test --prefix cloud
+          node cloud/scripts/smoke-config.mjs "$RUNNER_TEMP/diff-config.json"
+          cloud/node_modules/.bin/wrangler dev --config "$RUNNER_TEMP/diff-config.json" \
+            --ip 127.0.0.1 --port 19823 --persist-to "$RUNNER_TEMP/diff-state" > "$RUNNER_TEMP/diff-cloud.log" 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for attempt in {1..75}; do
+            if curl --fail --silent --max-time 2 http://127.0.0.1:19823/api/cloud/status; then
+              break
+            fi
+            sleep 2
+          done
+          if ! node cloud/scripts/smoke.mjs 19823; then
+            tail -120 "$RUNNER_TEMP/diff-cloud.log"
+            exit 1
+          fi

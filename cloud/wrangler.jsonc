@@ -1,0 +1,47 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "diff-snkisk",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-10",
+  "workers_dev": false,
+  "preview_urls": false,
+  "assets": {
+    "directory": "../web/dist",
+    "binding": "ASSETS",
+    "run_worker_first": true
+  },
+  "vars": { "CLOUD_ENABLED": "false" },
+  "ratelimits": [
+    { "name": "JOB_RATE", "namespace_id": "635790117", "simple": { "limit": 300, "period": 60 } }
+  ],
+  "r2_buckets": [
+    { "binding": "JOB_INPUTS", "bucket_name": "diff-snkisk-jobs" }
+  ],
+  "durable_objects": {
+    "bindings": [
+      { "name": "JOBS", "class_name": "JobStore" },
+      { "name": "COMPUTE", "class_name": "DiffContainer" }
+    ]
+  },
+  "exports": {
+    "JobStore": { "type": "durable-object", "storage": "sqlite" },
+    "DiffContainer": { "type": "durable-object", "storage": "sqlite" }
+  },
+  "containers": [
+    {
+      "class_name": "DiffContainer",
+      "scheduling_policy": "durable_object",
+      "images": { "base": { "dockerfile": "../Dockerfile.diff" } },
+      "observability": { "enabled": false }
+    }
+  ],
+  "observability": { "enabled": false },
+  "workflows": [
+    {
+      "name": "diff-comparison",
+      "binding": "RUN_COMPARISON",
+      "class_name": "ComparisonWorkflow",
+      "concurrency": { "limit": 4 }
+    }
+  ]
+}
