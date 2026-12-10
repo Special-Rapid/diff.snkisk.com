@@ -37,3 +37,19 @@ jobs:
           cargo clippy --locked -p diff-wasm --target wasm32-unknown-unknown -- -D warnings
           cargo build --release --locked -p diff-wasm --target wasm32-unknown-unknown
           for script in crates/diff-wasm/probe/*.mjs; do node --check "$script"; done
+      - name: Install the pinned WASM build tool
+        run: |
+          archive="$RUNNER_TEMP/wasm-bindgen.tar.gz"
+          curl --fail --silent --show-error --location \
+            https://github.com/wasm-bindgen/wasm-bindgen/releases/download/0.2.130/wasm-bindgen-0.2.130-x86_64-unknown-linux-musl.tar.gz \
+            --output "$archive"
+          printf '%s  %s\n' 9687f3bb551b9f66f37ed32a40d7913a00f7962db653054e56857bc306c3227f "$archive" | sha256sum --check
+          tar -xzf "$archive" -C "$RUNNER_TEMP"
+          printf '%s\n' "$RUNNER_TEMP/wasm-bindgen-0.2.130-x86_64-unknown-linux-musl" >> "$GITHUB_PATH"
+      - name: Verify the local web application
+        run: |
+          bash web/scripts/build-wasm.sh
+          npm ci --prefix web
+          npm run --prefix web check
+          npm test --prefix web
+          npm run --prefix web build
