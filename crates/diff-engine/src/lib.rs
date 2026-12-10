@@ -2,6 +2,8 @@ use std::{fmt, ops::Range, str};
 
 use imara_diff::{Algorithm, Diff, InternedInput, Token};
 
+pub mod merge;
+
 /// A changed byte range in each UTF-8 input. Range ends are exclusive.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Change {
