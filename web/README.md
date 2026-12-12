@@ -21,3 +21,16 @@ Run `npm run --prefix web check` and `npm run --prefix web build` for type check
 ## Prepare for offline use
 
 Serve a production build over HTTPS or localhost. Select **オフラインの準備** and follow the reload status. Preparation verifies and caches only the HTML, JavaScript, CSS, worker, and WASM assets for that build. An older open tab can keep its active worker while a newer worker waits to take over. If the network is unavailable before the new version is prepared, the active worker opens a complete saved version and reads its original assets. The removal control clears this application's offline copies. Input, filenames, and comparison output are kept out of Cache Storage and are never queued for later transmission.
+
+## Planning an optional comparison
+
+The line ID planner runs locally. It proposes at most one pair, choosing the
+largest byte saving over the original pair. It skips empty inputs, inputs over
+40 MB, 10 million code points or 65,536 lines, and pairs that would expand.
+These are eligibility limits for assistance, not local comparison limits.
+
+The candidate body starts with the first encoded length (uint32 big-endian).
+Each line including its original terminator maps to a job-local integer encoded
+as six lowercase hex digits and LF. This reveals order, counts and repetitions,
+so transmission requires explicit consent. The planner makes no requests.
+Mapped offsets still require byte reconstruction against the same inputs.
