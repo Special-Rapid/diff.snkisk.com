@@ -1,0 +1,6 @@
+{
+  "project": "cloud/tsconfig.json",
+  "type": "import('./src/admission').AdmissionSettings['APP_ORIGIN']",
+  "accept": "'example'",
+  "reject": "42"
+}
