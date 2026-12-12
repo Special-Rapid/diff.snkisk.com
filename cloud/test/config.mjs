@@ -2,6 +2,7 @@ import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 
 const config = JSON.parse(readFileSync("cloud/wrangler.jsonc", "utf8"));
+config.assets.directory = resolve("web/dist");
 config.main = resolve("cloud/test/local.ts");
 config.vars = {
   CLOUD_ENABLED: "true",

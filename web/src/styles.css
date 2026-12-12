@@ -81,3 +81,9 @@ legend { font-size: 14px; padding: 0 4px; }
   .diff-column { border-inline-end: 0; border-bottom: 1px solid var(--subtle); }
   .diff-column:last-child { border-bottom: 0; }
 }
+.processing { display: flex; align-items: center; gap: 8px; font-size: 14px; flex-wrap: wrap; }
+.processing select { color: inherit; font: inherit; background: var(--paper); border: 1px solid var(--stroke); border-radius: 4px; min-height: 40px; padding-inline: 8px; }
+.consent { margin-top: 16px; padding: 14px 18px; background: var(--paper); border-inline-start: 3px solid var(--green); }
+.consent h2 { font-size: 18px; }
+.consent p { margin-block: 8px; font-size: 15px; max-inline-size: 54em; }
+.consent iframe { display: block; width: 100%; height: 94px; border: 0; }

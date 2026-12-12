@@ -39,3 +39,10 @@ The loopback smoke test uses synthetic proofs and simulated network groups
 with real local Durable Object storage and WASM. Never deploy the test entrypoint.
 Remote activation requires separate application and verification hostnames,
 Turnstile credentials, a private admission salt and explicit activation.
+
+Static files are served directly. Only API paths invoke the Worker.
+Verification is served at `/api/cloud/check` on a separate origin; the
+parent checks the sending window, origin and per-comparison channel.
+Use the matching verification host and check the deployed frame policy
+before enabling admission. Build both WASM and the web assets before
+starting the smoke test or deploying.
