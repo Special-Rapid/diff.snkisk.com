@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
+  import { cacheChanged, readCacheState, type CacheState } from "./messages";
 
-  type CacheState = { available: boolean; retained: boolean; version: string; error?: boolean };
   const build = document.querySelector<HTMLMetaElement>('meta[name="diff-build"]')?.content;
   const supported = Boolean(build && "serviceWorker" in navigator);
   const version = build ?? "";
@@ -18,11 +18,12 @@
         reject(new Error("Offline action timed out"));
       }, 12000);
 
-      channel.port1.onmessage = ({ data }) => {
+      channel.port1.onmessage = ({ data }: MessageEvent<unknown>) => {
         clearTimeout(timer);
         channel.port1.close();
-        if (data.error) reject(new Error("Offline asset operation failed"));
-        else resolve(data);
+        const state = readCacheState(data);
+        if (!state) reject(new Error("Offline asset operation failed"));
+        else resolve(state);
       };
       worker.postMessage({ action, version }, [channel.port2]);
     });
@@ -92,8 +93,8 @@
   onMount(() => {
     if (!supported) return;
     void status();
-    const handle = (event: MessageEvent) => {
-      if (event.data?.type !== "diff-cache-changed") return;
+    const handle = (event: MessageEvent<unknown>) => {
+      if (!cacheChanged(event.data)) return;
       if (busy) refreshPending = true;
       else void status();
     };

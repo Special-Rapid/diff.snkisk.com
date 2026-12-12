@@ -8,7 +8,11 @@ export async function requestRanges(body: Uint8Array<ArrayBuffer>, proof: string
     ...options, headers: { ...headers, "X-Proof": proof },
   });
   if (!reservation.ok) throw new Error("Reservation unavailable");
-  const { ticket } = await reservation.json();
+  const data: unknown = await reservation.json();
+  if (typeof data !== "object" || data === null || Array.isArray(data) || !("ticket" in data)) {
+    throw new Error("Invalid ticket");
+  }
+  const { ticket } = data;
   if (typeof ticket !== "string" || !/^[a-f0-9-]{36}$/.test(ticket)) throw new Error("Invalid ticket");
   signal.throwIfAborted();
   sending();
