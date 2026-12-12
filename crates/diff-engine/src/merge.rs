@@ -105,8 +105,92 @@ pub fn plan_merge<'input>(
     cancelled: &mut impl FnMut() -> bool,
 ) -> Result<MergePlan<'input>, MergeError> {
     let inputs = [base, left, right];
-    let mut left_diff = verified_edits(base, left, Revision::Left, max_lines, cancelled)?;
-    let mut right_diff = verified_edits(base, right, Revision::Right, max_lines, cancelled)?;
+    let left_diff = verified_edits(base, left, Revision::Left, max_lines, cancelled)?;
+    let right_diff = verified_edits(base, right, Revision::Right, max_lines, cancelled)?;
+    assemble(inputs, left_diff, right_diff, cancelled)
+}
+
+type Edits = std::iter::Peekable<std::vec::IntoIter<Change>>;
+
+/// Validate both edit streams before resolving any conflicts. Reconstruction
+/// proves byte coverage, not uniqueness of the alignment of repeated lines.
+pub fn merge_from_edits<'a>(
+    inputs: [&'a [u8]; 3],
+    edits: [Vec<Change>; 2],
+    max_lines: usize,
+    cancelled: &mut impl FnMut() -> bool,
+) -> Result<MergePlan<'a>, MergeError> {
+    let [base, left, right] = inputs;
+    let validate = |bytes: &'a [u8], revision, cancelled: &mut dyn FnMut() -> bool| {
+        let side = if revision == Revision::Base {
+            Side::Before
+        } else {
+            Side::After
+        };
+        let text = super::checked_text(bytes, side)
+            .map_err(|error| MergeError::Compare { revision, error })?;
+        for (index, _) in text.split_inclusive('\n').enumerate() {
+            if index >= max_lines {
+                return Err(MergeError::Compare {
+                    revision,
+                    error: DiffError::LineBudgetExceeded {
+                        side,
+                        limit: max_lines,
+                    },
+                });
+            }
+            if index % 4096 == 0 && cancelled() {
+                return Err(MergeError::Diff(DiffError::Cancelled));
+            }
+        }
+        Ok(text)
+    };
+    check_cancelled(cancelled).map_err(MergeError::Diff)?;
+    let before = validate(base, Revision::Base, cancelled)?;
+    let mut check = |bytes, revision, changes: Vec<Change>| {
+        let after = validate(bytes, revision, cancelled)?;
+        let boundary = |data: &[u8], pos: usize| {
+            pos == 0 || pos == data.len() || data.get(pos - 1) == Some(&b'\n')
+        };
+        let mut previous = None;
+        for change in &changes {
+            check_cancelled(cancelled).map_err(MergeError::Diff)?;
+            let (a, b) = (&change.before, &change.after);
+            if !boundary(base, a.start)
+                || !boundary(base, a.end)
+                || !boundary(bytes, b.start)
+                || !boundary(bytes, b.end)
+                || previous.is_some_and(|end| a.start <= end)
+                || base.get(a.clone()) == bytes.get(b.clone())
+            {
+                return Err(MergeError::Diff(DiffError::InvalidDiff));
+            }
+            previous = Some(a.end);
+        }
+        let diff = super::LineDiff {
+            before,
+            after,
+            changes,
+        };
+        for side in [Side::Before, Side::After] {
+            diff.reconstruct(side, cancelled, |_| {})
+                .map_err(MergeError::Diff)?;
+        }
+        Ok(diff.changes.into_iter().peekable())
+    };
+    let [l, r] = edits;
+    let l = check(left, Revision::Left, l)?;
+    let r = check(right, Revision::Right, r)?;
+    assemble(inputs, l, r, cancelled)
+}
+
+fn assemble<'a>(
+    inputs: [&'a [u8]; 3],
+    mut left_diff: Edits,
+    mut right_diff: Edits,
+    cancelled: &mut impl FnMut() -> bool,
+) -> Result<MergePlan<'a>, MergeError> {
+    let [base, left, right] = inputs;
     let mut cursor = Cursor::default();
     let mut blocks = Vec::new();
 
