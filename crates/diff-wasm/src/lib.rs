@@ -43,12 +43,49 @@ pub fn verified_merge_ranges(
     right: &[u8],
     max_lines: u32,
 ) -> Result<Vec<u32>, JsError> {
-    use diff_engine::merge::{MergeKind, plan_merge};
+    use diff_engine::merge::plan_merge;
 
     let plan = plan_merge(base, left, right, max_lines as usize, &mut || false)
         .map_err(|error| JsError::new(&error.to_string()))?;
-    Ok(plan
-        .blocks()
+    Ok(pack(&plan))
+}
+
+#[wasm_bindgen]
+pub fn merge_verified_edits(
+    base: &[u8],
+    left: &[u8],
+    right: &[u8],
+    left_edits: &[u32],
+    right_edits: &[u32],
+    max_lines: u32,
+) -> Result<Vec<u32>, JsError> {
+    let unpack = |ranges: &[u32]| {
+        if !ranges.len().is_multiple_of(4) || ranges.len() / 4 > max_lines as usize {
+            return Err(JsError::new("invalid edit count"));
+        }
+        Ok(ranges
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|r| diff_engine::Change {
+                before: r[0] as usize..r[1] as usize,
+                after: r[2] as usize..r[3] as usize,
+            })
+            .collect())
+    };
+    let plan = diff_engine::merge::merge_from_edits(
+        [base, left, right],
+        [unpack(left_edits)?, unpack(right_edits)?],
+        max_lines as usize,
+        &mut || false,
+    )
+    .map_err(|error| JsError::new(&error.to_string()))?;
+    Ok(pack(&plan))
+}
+
+fn pack(plan: &diff_engine::merge::MergePlan<'_>) -> Vec<u32> {
+    use diff_engine::merge::MergeKind;
+    plan.blocks()
         .iter()
         .flat_map(|block| {
             let kind = match block.kind {
@@ -68,5 +105,5 @@ pub fn verified_merge_ranges(
                 kind,
             ]
         })
-        .collect())
+        .collect()
 }

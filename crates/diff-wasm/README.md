@@ -17,3 +17,14 @@ python3 -m http.server 19811 --bind 127.0.0.1 --directory target/probe-web
 ```
 
 Open `http://127.0.0.1:19811/?run=smoke` for a known Japanese insertion, invalid UTF-8, and cancellation. Open `?run=benchmark` for two Worker runs per fixture at the Native probe's input sizes. Fixture downloads and manifest size and SHA-256 validation are local and take place before the timed File read. The first and repeat runs start fresh Workers. Browser cache conditions depend on how the page was loaded. Record the instrumented browser, device, exact result, and source revision alongside any performance claim.
+
+## Combining independent comparisons
+
+`merge_verified_edits` accepts the three original byte arrays, two packed
+`verified_line_ranges` results (base to left and base to right), and the line
+budget. It checks UTF-8, whole-line boundaries, ordering and reconstruction in
+both directions before running the same conflict grouping as
+`verified_merge_ranges`. Invalid results throw. Byte coverage alone cannot
+establish that repeated lines were aligned identically. Callers must use the
+same comparison algorithm and bind both results to the current inputs.
+Build the WASM module before running the web tests.
