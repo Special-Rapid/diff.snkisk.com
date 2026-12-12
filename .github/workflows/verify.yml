@@ -53,3 +53,10 @@ jobs:
           npm run --prefix web check
           npm test --prefix web
           npm run --prefix web build
+      - name: Verify optional line ID assistance
+        run: |
+          npm ci --prefix cloud
+          npm run --prefix cloud check
+          npm test --prefix cloud
+          cloud/node_modules/.bin/wrangler deploy --dry-run --config cloud/wrangler.jsonc
+          bash cloud/test/run.sh

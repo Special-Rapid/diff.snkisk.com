@@ -1,0 +1,15 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "diff-free",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-10",
+  "workers_dev": false,
+  "preview_urls": false,
+  "vars": { "CLOUD_ENABLED": "false" },
+  "observability": { "enabled": false },
+  "ratelimits": [
+    { "name": "JOB_RATE", "namespace_id": "635790119", "simple": { "limit": 10, "period": 60 } }
+  ],
+  "durable_objects": { "bindings": [{ "name": "COMPUTE", "class_name": "Compute" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Compute"] }]
+}
