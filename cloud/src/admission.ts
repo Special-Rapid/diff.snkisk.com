@@ -56,7 +56,7 @@ export async function verifyVisitor(
 ): Promise<boolean> {
   try {
     const result = await send(verificationUrl, {
-      method: "POST", redirect: "error", signal: AbortSignal.timeout(7000),
+      method: "POST", redirect: "manual", signal: AbortSignal.timeout(7000),
       body: new URLSearchParams({ secret, response: token, idempotency_key: jobId }),
     });
     if (!result.ok) return false;

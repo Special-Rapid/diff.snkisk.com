@@ -27,3 +27,13 @@ test("verification requires a separate hostname", () => {
   assert.equal(originsConfigured({ APP_ORIGIN: "https://diff.example", TURNSTILE_ORIGIN: "https://verify.diff.example" }), true);
   assert.equal(originsConfigured({ APP_ORIGIN: "https://diff.example", TURNSTILE_ORIGIN: "http://verify.diff.example" }), false);
 });
+
+test("Siteverify rejects redirects without forwarding the verification request", async () => {
+  let redirect;
+  const result = await verifyVisitor("fixture", "job", "diff.example", "fixture", async (_, options) => {
+    redirect = options.redirect;
+    return new Response(null, { status: 307, headers: { Location: "https://other.example/" } });
+  });
+  assert.equal(redirect, "manual");
+  assert.equal(result, false);
+});

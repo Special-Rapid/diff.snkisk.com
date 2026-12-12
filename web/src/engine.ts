@@ -7,6 +7,7 @@ export interface Comparison {
   mode: Mode;
   ranges: Uint32Array;
   inputs: Inputs;
+  assisted?: boolean;
 }
 
 export interface Block {
@@ -34,12 +35,14 @@ export async function compare(
   mode: Mode,
   inputs: Inputs,
   signal: AbortSignal,
+  assist?: (body: Uint8Array<ArrayBuffer>, side: number) => Promise<Uint32Array | null>,
 ): Promise<Comparison> {
   signal.throwIfAborted();
   const revisions: Revision[] = mode === 2 ? ["left", "right"] : ["base", "left", "right"];
   const buffers = await Promise.all(revisions.map((revision) => inputs[revision].arrayBuffer()));
   signal.throwIfAborted();
   const worker = new Worker(new URL("./engine.worker.ts", import.meta.url), { type: "module" });
+  let assisted = false;
   const ranges = await new Promise<Uint32Array>((resolve, reject) => {
     function finish(callback: () => void) {
       signal.removeEventListener("abort", cancelled);
@@ -51,7 +54,14 @@ export async function compare(
     }
     signal.addEventListener("abort", cancelled, { once: true });
     worker.onmessage = ({ data }) => {
-      if (data.ranges instanceof Uint32Array) {
+      if (data.body instanceof Uint8Array && assist) {
+        const request = assist;
+        assist = undefined;
+        void request(data.body, data.side).catch(() => null).then((reply) => {
+          if (!signal.aborted) worker.postMessage({ reply });
+        });
+      } else if (data.ranges instanceof Uint32Array) {
+        assisted = data.assisted;
         finish(() => resolve(data.ranges));
       } else {
         finish(() => reject(new Error(data.error)));
@@ -60,12 +70,12 @@ export async function compare(
     worker.onerror = (event) => finish(() => reject(new Error(event.message || "比較処理に失敗しました。")));
     worker.onmessageerror = () => finish(() => reject(new Error("比較結果を読み取れません。")));
     try {
-      worker.postMessage({ mode, buffers }, buffers);
+      worker.postMessage({ mode, buffers, assist: !!assist }, buffers);
     } catch (error) {
       finish(() => reject(error));
     }
   });
-  return { mode, ranges, inputs };
+  return { mode, ranges, inputs, assisted };
 }
 
 export function changedBlocks(result: Comparison): Uint32Array {

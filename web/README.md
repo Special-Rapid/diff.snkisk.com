@@ -34,3 +34,19 @@ Each line including its original terminator maps to a job-local integer encoded
 as six lowercase hex digits and LF. This reveals order, counts and repetitions,
 so transmission requires explicit consent. The planner makes no requests.
 Mapped offsets still require byte reconstruction against the same inputs.
+
+## Optional assistance
+
+Local processing is the default. Automatic mode considers assistance at
+1,000,000 aggregate input bytes. The explicit assist option also considers
+smaller inputs. Both show the selected pair and encoded body length first.
+Only approval for this comparison starts the separate verification frame.
+Declining, unavailable capacity or a failed verification keeps computation
+local. Cancellation aborts requests and terminates the worker; a request
+already sent cannot be recalled.
+
+The browser sends one encoded pair to [the Worker](../cloud/README.md).
+In three-way mode it compares the remaining pair locally and verifies both
+edit streams before grouping conflicts. In two-way mode the same checks
+run with an unchanged third input. If verification fails, the browser
+recomputes locally. This path still needs the original inputs in memory.

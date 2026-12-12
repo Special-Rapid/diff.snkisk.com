@@ -75,13 +75,29 @@ export class Compute extends DurableObject<Env> {
   }
 }
 
+function verificationFrame(env: Env) {
+  return new Response(`<!doctype html><html lang="ja"><meta charset="utf-8">
+    <title>クラウド利用の確認</title>
+    <body style="margin:0"><div id="check" data-sitekey="${env.TURNSTILE_SITEKEY}" data-parent="${env.APP_ORIGIN}"></div>
+    <script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit" defer></script>
+    <script src="/cloud-check.js" defer></script>`, {
+    headers: {
+      ...headers, "Content-Type": "text/html;charset=UTF-8",
+      "Content-Security-Policy": "default-src 'none'; script-src 'self' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; connect-src https://challenges.cloudflare.com; style-src 'unsafe-inline'; frame-ancestors " + env.APP_ORIGIN + "; form-action 'none'",
+      "Referrer-Policy": "no-referrer",
+    },
+  });
+}
+
 export function createWorker(verify = verifyVisitor): ExportedHandler<Env> {
   return {
     async fetch(request, env) {
       try {
         const url = new URL(request.url);
-        if (env.CLOUD_ENABLED !== "true" || !admissionConfigured(env) ||
-            url.origin !== env.APP_ORIGIN || url.search) return reject(404);
+        if (env.CLOUD_ENABLED !== "true" || !admissionConfigured(env)) return reject(404);
+        if (url.origin === env.TURNSTILE_ORIGIN && url.pathname === "/api/cloud/check" &&
+            request.method === "GET") return verificationFrame(env);
+        if (url.origin !== env.APP_ORIGIN || url.search) return reject(404);
         if (request.method !== "POST" || request.headers.get("Origin") !== env.APP_ORIGIN ||
             request.headers.get("X-Diff-Consent") !== "line-ids-v1") return reject(403);
         const ip = request.headers.get("CF-Connecting-IP");
