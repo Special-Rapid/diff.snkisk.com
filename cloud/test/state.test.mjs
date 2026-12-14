@@ -50,3 +50,25 @@ test("a lost commit response does not delete a possibly published input", async 
   assert.equal(await publishInput(remove, async () => false), false);
   assert.deepEqual(removes, ["deleted"]);
 });
+
+test("status exposes only public fields and hides results at the exact expiry boundary", () => {
+  const job = newJob("job", "private-capability-hash", 2, { left: 1, right: 1 }, 0);
+  job.principal = "private-network";
+  job.proofHash = "private-proof";
+  for (const slot of ["left", "right"]) {
+    const lease = permitUpload(job, slot, "private-path", 1);
+    assert.ok(acceptUpload(job, slot, lease.key, 2));
+  }
+  assert.ok(queue(job, 3));
+  assert.ok(claim(job, "private-attempt", 4));
+  assert.ok(acceptResult(job, "private-attempt", 16, 5));
+  assert.deepEqual(view(job, job.expires - 1), {
+    id: "job", mode: 2, phase: "ready", expiresAt: job.expires,
+    uploaded: ["left", "right"], resultBytes: 16,
+  });
+  const expired = view(job, job.expires);
+  assert.equal(expired.phase, "expired");
+  assert.equal(expired.resultBytes, undefined);
+  assert.doesNotMatch(JSON.stringify(expired), /private/);
+  assert.equal(queue(job, job.expires), false);
+});
