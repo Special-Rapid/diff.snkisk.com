@@ -1,5 +1,7 @@
 /* BUILD_MANIFEST */
 const prefix = "diff-shell-";
+// A separate empty cache is the opt-out marker, never a saved shell.
+const disabled = "diff-offline-disabled";
 const cacheName = prefix + BUILD.version;
 const paths = Object.keys(BUILD.assets);
 const metadata = new Request(new URL("/.diff-shell-manifest", self.location.origin));
@@ -41,7 +43,7 @@ async function prepare() {
   if (await savedPaths(cacheName)) return;
   const responses = await Promise.all(paths.map(async (path) => {
     const request = new Request(new URL(path, self.location.origin), {
-      cache: "reload",
+      cache: path === "/" ? "no-cache" : "default",
       redirect: "error",
     });
     const response = await fetch(request);
@@ -61,6 +63,8 @@ async function prepare() {
   }
 }
 
+self.addEventListener("activate", event => event.waitUntil(self.clients.claim()));
+
 self.addEventListener("message", (event) => {
   const port = event.ports[0];
   if (!port) return;
@@ -68,16 +72,25 @@ self.addEventListener("message", (event) => {
   event.waitUntil(serialize(async () => {
     try {
       const { action, version } = event.data;
-      if (action === "prepare" && version === BUILD.version) await prepare();
+      const preparing = action === "prepare" || action === "auto";
+      if (preparing && version === BUILD.version) {
+        const optedOut = (await caches.keys()).includes(disabled);
+        if (!optedOut || action === "prepare") {
+          await prepare();
+          if (optedOut) await caches.delete(disabled);
+        }
+      }
       if (action === "remove") {
+        await caches.open(disabled);
         const names = await caches.keys();
         await Promise.all(names.filter((name) => name.startsWith(prefix)).map((name) => caches.delete(name)));
       }
       const validVersion = typeof version === "string" && /^[a-f0-9]{24}$/.test(version);
       const available = validVersion && Boolean(await savedPaths(prefix + version));
       const retained = (await caches.keys()).some((name) => name.startsWith(prefix));
-      port.postMessage({ available, retained, version: available || action !== "prepare" ? version : BUILD.version });
-      if (["prepare", "remove"].includes(event.data.action)) {
+      port.postMessage({ available, retained, disabled: (await caches.keys()).includes(disabled),
+        version: available || !preparing ? version : BUILD.version });
+      if (action === "remove" || (preparing && available)) {
         const clients = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
         for (const client of clients) client.postMessage({ type: "diff-cache-changed" });
       }
@@ -96,7 +109,10 @@ self.addEventListener("fetch", (event) => {
   if (!navigation && !asset) return;
 
   event.respondWith((async () => {
-    if (paths.includes(url.pathname) && await savedPaths(cacheName)) {
+    // Check the complete set on navigation. Each subresource only needs the
+    // commit marker (written last) and its own entry.
+    if (paths.includes(url.pathname) && (navigation
+      ? await savedPaths(cacheName) : await caches.match(metadata, { cacheName }))) {
       const cached = await caches.match(request, { cacheName });
       if (cached) return cached;
     }
