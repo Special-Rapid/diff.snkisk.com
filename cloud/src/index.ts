@@ -36,10 +36,10 @@ export class Compute extends DurableObject<Env> {
       const now = Date.now();
       const sql = store.sql;
       sql.exec("DELETE FROM tickets WHERE created <= ?", now - day);
-      const rows = sql.exec("SELECT network, proof, created FROM tickets").toArray();
+      const rows = sql.exec("SELECT id, network, proof, created FROM tickets").toArray();
       const active = rows.filter(r => Number(r.created) > now - lifetime);
       if (rows.length >= 40 || active.length >= 4 ||
-          rows.some(r => r.proof === proof) ||
+          rows.some(r => r.id === id || r.proof === proof) ||
           rows.filter(r => r.network === network).length >= 4 ||
           active.some(r => r.network === network)) return false;
       sql.exec("INSERT INTO tickets(id,network,proof,created) VALUES (?,?,?,?)", id, network, proof, now);

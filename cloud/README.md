@@ -46,3 +46,43 @@ parent checks the sending window, origin and per-comparison channel.
 Use the matching verification host and check the deployed frame policy
 before enabling admission. Build both WASM and the web assets before
 starting the smoke test or deploying.
+
+## Opt-in full-text jobs on Workers Paid
+
+The separate paid.jsonc entrypoint retains the line ID API. Build the web
+app with VITE_CONTAINER_JOBS=true for the additional explicit choice. Both
+CLOUD_ENABLED and JOBS_ENABLED must be true for /api/jobs. Use environment-specific
+private R2 buckets with a one-day expiration rule as a backstop, separate
+Workflows, verification hosts and secrets. Leave public bucket access off.
+Enable only one deployment for admissions at a time.
+
+Both APIs reserve from the same rolling budget above. If job creation fails
+after reservation, the reservation stays charged. A second transaction in
+JobStore assigns one of four fixed container slots until cleanup. Each slot
+starts a fresh Rust process with internet access disabled. Workflow input is
+a random job ID. JobStore holds hashes and object references, never text.
+Use a random 32-byte bearer capability for all operations on a job.
+Upload each declared UTF-8 input (up to 40,000,000 bytes and 10,000,000
+Unicode scalar values) before requesting comparison. Retrieve only verified
+edit coordinates. Three-way results prefix the two edit streams with the
+little-endian uint32 byte length of the first stream.
+
+JobStore checks the stored JSON against its SQLite ID, creation time and
+phase before using the record. Older rows without quota hashes or container
+slots can still expire or be cancelled. A damaged record cannot authorize
+another admission under that ID or supply a deletion prefix. The alarm skips
+it, rechecks it later and continues cleaning other jobs. Keep the independent
+bucket expiration rule in place.
+
+Access ends after 15 minutes or cancellation. The client requests cancellation
+after retrieval. Cleanup allows two minutes for outstanding writes and retries
+failed deletes. Storage deletion is asynchronous. Keep the alarm handler and
+bucket binding deployed during rollback. To stop new jobs, disable the job
+flag and remove the build option. This also stops retrieval, so drain first
+for planned changes. Never use real private inputs in smoke tests.
+
+For local testing with Docker, after building web assets, generate a temporary
+config with `node cloud/scripts/smoke-config.mjs "$TMPDIR/diff-test.json"`.
+Start Wrangler dev with --local, that config, fresh storage and port 19823.
+Run `node cloud/scripts/smoke.mjs 19823 --large` in another terminal. The
+fixture injects synthetic network identities and proofs. Never deploy it.

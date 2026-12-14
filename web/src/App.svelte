@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { compareInCloud } from "./cloud";
   import { tick } from "svelte";
   import { readProof } from "./messages";
   import { requestRanges, verificationFor } from "./assist";
@@ -6,7 +7,7 @@
   import OfflineControl from "./OfflineControl.svelte";
   import Result from "./Result.svelte";
   import { compare } from "./engine";
-  import type { Comparison, Mode, Revision } from "./engine";
+  import type { Comparison, Inputs, Mode, Revision } from "./engine";
 
   const baseSample = "利用案内\n\n当サービスのご利用にあたってのご案内です。\n\nお支払い方法\nご利用料金のお支払いは、以下の方法からお選びいただけます。\n- クレジットカード（VISA、Mastercard、JCB）\n- 銀行振込\n- コンビニ決済\n\n詳細はヘルプをご確認ください。";
   const leftSample = baseSample.replace("- 銀行振込", "- 銀行振込（振込手数料はお客様のご負担）");
@@ -21,14 +22,15 @@
   let message = $state("");
   let failed = $state(false);
 
-  let setting = $state<"local" | "auto" | "assist">("local");
+  let setting = $state<"local" | "auto" | "assist" | "full">("local");
   let consent = $state<{ pair: string; size: number; start: () => void; decide: (proof: string) => void } | null>(null);
   let verify = $state("");
   let frame = $state<HTMLIFrameElement>();
   let allowButton = $state<HTMLButtonElement>();
   let compareButton: HTMLButtonElement;
-  let sent = $state(false);
+  let sent = $state<"" | "本文" | "行ID">("");
   const verificationOrigin = verificationFor(location.origin);
+  const jobsAvailable = import.meta.env.VITE_CONTAINER_JOBS === "true" && !!verificationOrigin;
 
   function acceptProof(event: MessageEvent<unknown>) {
     if (!verify || event.origin !== verificationOrigin || !frame?.contentWindow ||
@@ -37,7 +39,7 @@
     if (proof !== null) consent?.decide(proof);
   }
 
-  async function offer(body: Uint8Array<ArrayBuffer>, side: number, signal: AbortSignal) {
+  async function offer(body: Uint8Array<ArrayBuffer>, side: number, signal: AbortSignal, full?: Inputs) {
     if (!verificationOrigin || signal.aborted || !navigator.onLine) return null;
     const proof = await new Promise<string>((resolve) => {
       let timer: ReturnType<typeof setTimeout> | undefined;
@@ -51,8 +53,8 @@
         resolve(value);
       }
       signal.addEventListener("abort", cancel, { once: true });
-      consent = { pair: mode === 2 ? "変更前と変更後" : side === 1 ? "基準と左" : "基準と右",
-        size: body.byteLength, decide,
+      consent = { pair: full && mode === 3 ? "基準・左・右" : mode === 2 ? "変更前と変更後" : side === 1 ? "基準と左" : "基準と右",
+        size: full ? panels.reduce((n, p) => n + full[p.revision].size, 0) : body.byteLength, decide,
         start() {
           if (verify || signal.aborted) return;
           verify = crypto.randomUUID();
@@ -71,8 +73,14 @@
     }
     message = "クラウドの受付を確認しています。";
     try {
+      if (full) {
+        return await compareInCloud(mode, full, signal, proof, () => {
+          sent = "本文";
+          message = "本文を送信してクラウドで比較しています。";
+        });
+      }
       return await requestRanges(body, proof, signal, () => {
-        sent = true;
+        sent = "行ID";
         message = "行IDを送信して比較しています。";
       });
     } catch {
@@ -88,7 +96,7 @@
   function invalidate() {
     running?.abort();
     running = null;
-    sent = false;
+    sent = "";
     result = null;
     message = "";
     failed = false;
@@ -126,18 +134,21 @@
       const inputs = { base: blob("base"), left: blob("left"), right: blob("right") };
       const assist = !!verificationOrigin && (setting === "assist" || (setting === "auto" &&
         panels.reduce((n, p) => n + inputs[p.revision].size, 0) >= 1_000_000));
-      const next = await compare(mode, inputs, controller.signal, assist
-        ? (body, side) => offer(body, side, controller.signal) : undefined);
+      const full = jobsAvailable && setting === "full";
+      const next = await compare(mode, inputs, controller.signal, assist || full
+        ? (body, side) => offer(body, side, controller.signal, full ? inputs : undefined)
+        : undefined, full);
       if (running !== controller) return;
       result = next;
-      message = next.assisted ? "クラウド補助で比較が完了しました。"
-        : sent ? "行IDの送信を試みた後、端末内で比較を完了しました。"
+      message = next.assisted ? (full ? "クラウドの比較結果を端末で照合しました。" : "クラウド補助で比較が完了しました。")
+        : sent ? sent + "の送信を試みた後、端末内で比較を完了しました。"
+        : full ? "本文を送信せず、端末内で比較を完了しました。"
         : assist ? "行IDを送信せず、端末内で比較を完了しました。" : "比較が完了しました。";
     } catch (error) {
       if (running !== controller) return;
       failed = !controller.signal.aborted;
       message = failed ? (error instanceof Error ? error.message : "比較に失敗しました。") : "比較を取り消しました。";
-      if (sent) message += " 送信済みの行IDは取り消せません。";
+      if (sent) message += " 送信済みの" + sent + "は取り消せません。";
     } finally {
       if (running === controller) {
         running = null;
@@ -152,7 +163,7 @@
 <div class="workspace">
   <header class="masthead">
     <span class="wordmark">diff.snkisk.com</span>
-    <span class="local-status">{sent ? "行IDの送信を試行済み" : "本文は端末内"}</span>
+    <span class="local-status">{sent ? sent + "の送信を試行済み" : "本文は端末内"}</span>
   </header>
   <main>
     <h1>テキスト比較</h1>
@@ -182,6 +193,7 @@
             <option value="local">端末内のみ</option>
             <option value="auto">自動（大容量で提案）</option>
             <option value="assist">クラウド補助を試す</option>
+            {#if jobsAvailable}<option value="full">クラウドで比較（本文を送信）</option>{/if}
           </select>
         </label>
         <button type="button" onclick={example}>サンプル</button>
@@ -191,9 +203,15 @@
     </div>
     {#if consent}
       <section class="consent" aria-labelledby="offer-title">
-        <h2 id="offer-title">{consent.pair}の行IDを送信しますか？</h2>
-        <p>送信量は {consent.size.toLocaleString("ja-JP")} バイトです。本文とファイル名は端末に残ります。行IDから行の順序や繰り返しが分かります。</p>
-        <p>同意するとCloudflareで利用確認を行い、受付後に行IDを送信します。行IDは保存しません。利用できない場合は端末内で比較します。</p>
+        {#if setting === "full"}
+          <h2 id="offer-title">{consent.pair}の本文を送信しますか？</h2>
+          <p>Cloudflareで利用確認後、本文 {consent.size.toLocaleString("ja-JP")} バイトを送信します。ファイル名は送りません。機密情報は「端末内で続ける」を選んでください。</p>
+          <p>本文と結果は非公開のクラウドに一時保存します。取得後や取消時に削除を依頼し、受付から15分でアクセスを停止します。削除完了まで時間がかかる場合があります。</p>
+        {:else}
+          <h2 id="offer-title">{consent.pair}の行IDを送信しますか？</h2>
+          <p>送信量は {consent.size.toLocaleString("ja-JP")} バイトです。本文とファイル名は端末に残ります。行IDから行の順序や繰り返しが分かります。</p>
+          <p>同意するとCloudflareで利用確認を行い、受付後に行IDを送信します。行IDは保存しません。利用できない場合は端末内で比較します。</p>
+        {/if}
         {#if verify && verificationOrigin}
           <iframe title="クラウド利用の確認" bind:this={frame} src={verificationOrigin + "/api/cloud/check?channel=" + verify} referrerpolicy="no-referrer"></iframe>
         {/if}

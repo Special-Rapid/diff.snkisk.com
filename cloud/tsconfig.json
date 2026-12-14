@@ -12,5 +12,5 @@
     "allowImportingTsExtensions": true,
     "noEmit": true
   },
-  "include": ["src/**/*.ts", "test/local.ts"]
+  "include": ["src/**/*.ts", "test/local.ts", "scripts/local-worker.ts"]
 }

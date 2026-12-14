@@ -50,3 +50,14 @@ In three-way mode it compares the remaining pair locally and verifies both
 edit streams before grouping conflicts. In two-way mode the same checks
 run with an unchanged third input. If verification fails, the browser
 recomputes locally. This path still needs the original inputs in memory.
+
+## Full-text comparison
+
+Building with VITE_CONTAINER_JOBS=true enables a separate choice on configured
+origins. Automatic and line ID modes never select it. For each comparison,
+validate UTF-8 and count the inputs before asking permission to send their
+complete contents. On approval, verify the visitor and obtain a job before
+uploading unnamed blobs to [the paid Worker](../cloud/README.md). Avoid
+confidential data. The client verifies the returned edit ranges with WASM
+and handles conflict resolution and saving locally. Declining or a failed
+job falls back to local comparison. Cancellation cannot recall sent bytes.
