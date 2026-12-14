@@ -36,6 +36,7 @@ export async function compare(
   inputs: Inputs,
   signal: AbortSignal,
   assist?: (body: Uint8Array<ArrayBuffer>, side: number) => Promise<Uint32Array | null>,
+  fullText = false,
 ): Promise<Comparison> {
   signal.throwIfAborted();
   const revisions: Revision[] = mode === 2 ? ["left", "right"] : ["base", "left", "right"];
@@ -58,7 +59,7 @@ export async function compare(
         const request = assist;
         assist = undefined;
         void request(data.body, data.side).catch(() => null).then((reply) => {
-          if (!signal.aborted) worker.postMessage({ reply });
+          if (!signal.aborted) worker.postMessage({ reply }, reply ? [reply.buffer] : []);
         });
       } else if (data.ranges instanceof Uint32Array) {
         assisted = data.assisted;
@@ -70,7 +71,7 @@ export async function compare(
     worker.onerror = (event) => finish(() => reject(new Error(event.message || "比較処理に失敗しました。")));
     worker.onmessageerror = () => finish(() => reject(new Error("比較結果を読み取れません。")));
     try {
-      worker.postMessage({ mode, buffers, assist: !!assist }, buffers);
+      worker.postMessage({ mode, buffers, assist: !!assist, fullText }, buffers);
     } catch (error) {
       finish(() => reject(error));
     }

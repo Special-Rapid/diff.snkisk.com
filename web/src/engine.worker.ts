@@ -1,4 +1,5 @@
 import initialize, { verified_line_ranges, verified_merge_ranges, merge_verified_edits } from "../../target/web-wasm/diff_wasm.js";
+import { eligibleForJob, unpackEdits } from "./job-edits";
 import { planAssignment } from "./line-ids";
 
 const lineBudget = 10_000_000;
@@ -10,7 +11,16 @@ function ask(body: Uint8Array, side: number): Promise<Uint32Array | null> {
   });
 }
 
-async function assisted(inputs: Uint8Array[]) {
+async function assisted(inputs: Uint8Array[], fullText: boolean) {
+  if (fullText) {
+    if (!inputs.every(eligibleForJob)) return null;
+    const reply = await ask(new Uint8Array(), 0);
+    if (!reply) return null;
+    const [first, second, third] = inputs;
+    const [a, b] = unpackEdits(reply, inputs.length === 3);
+    const merged = merge_verified_edits(first, second, third ?? first, a, b, lineBudget);
+    return inputs.length === 3 ? merged : a;
+  }
   const plan = planAssignment(inputs);
   if (!plan) return null;
   const reply = await ask(plan.body, plan.side);
@@ -32,7 +42,7 @@ self.onmessage = async ({ data }) => {
     await initialize();
     const inputs = (data.buffers as ArrayBuffer[]).map((buffer) => new Uint8Array(buffer));
     const [first, second, third] = inputs;
-    const shared = data.assist ? await assisted(inputs).catch(() => null) : null;
+    const shared = data.assist ? await assisted(inputs, data.fullText).catch(() => null) : null;
     const ranges = shared ?? (data.mode === 3
       ? verified_merge_ranges(first, second, third, lineBudget)
       : verified_line_ranges(first, second, lineBudget));
