@@ -29,16 +29,22 @@
     });
   }
 
+  function display(cached: CacheState) {
+    retained = cached.retained && cached.disabled !== undefined;
+    // Older workers echo the requested version on unknown commands and
+    // have no opt-out flag. They cannot prepare a new shell automatically.
+    if (cached.available) availability = navigator.serviceWorker.controller ? "ready" : "reload";
+    else if (cached.version !== version || cached.disabled === undefined) availability = "update";
+    else availability = "empty";
+  }
+
   async function status() {
     if (busy) return;
     try {
       const controller = navigator.serviceWorker.controller;
       const worker = controller ?? (await navigator.serviceWorker.getRegistration())?.active;
       if (!worker) { availability = "empty"; retained = false; return; }
-      const cached = await command(worker, "status");
-      retained = cached.retained;
-      availability = !cached.available ? "empty"
-        : controller ? "ready" : "reload";
+      display(await command(worker, "status"));
     } catch {
       availability = "failure";
     }
@@ -57,12 +63,7 @@
       ]);
       const worker = navigator.serviceWorker.controller ?? registration.active;
       if (!worker) throw new Error("Offline worker not available");
-      const cached = await command(worker, automatic ? "auto" : "prepare");
-      retained = cached.retained;
-      if (cached.disabled && !cached.available) availability = "empty";
-      else if (cached.version !== version) availability = "update";
-      else if (!cached.available) availability = "failure";
-      else availability = navigator.serviceWorker.controller ? "ready" : "reload";
+      display(await command(worker, automatic ? "auto" : "prepare"));
     } catch {
       availability = "failure";
     } finally {
@@ -114,7 +115,7 @@
       {#if busy}オフライン設定を更新しています。
       {:else if availability === "ready"}オフライン利用可
       {:else if availability === "reload"}オフラインの準備ができました。次回から利用できます。
-      {:else if availability === "update"}版を切り替えるには、ほかのタブを閉じて開き直してください。
+      {:else if availability === "update"}入力を保存してから、このサイトのタブをすべて閉じて開き直してください。
       {:else if availability === "failure"}オフライン設定を更新できませんでした。
       {/if}
     </span>
