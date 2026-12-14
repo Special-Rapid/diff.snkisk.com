@@ -20,7 +20,7 @@ Run `npm run --prefix web check` and `npm run --prefix web build` for type check
 
 ## Prepare for offline use
 
-Serve a production build over HTTPS or localhost. Select **オフラインの準備** and follow the reload status. Preparation verifies and caches only the HTML, JavaScript, CSS, worker, and WASM assets for that build. An older open tab can keep its active worker while a newer worker waits to take over. If the network is unavailable before the new version is prepared, the active worker opens a complete saved version and reads its original assets. The removal control clears this application's offline copies. Input, filenames, and comparison output are kept out of Cache Storage and are never queued for later transmission.
+Serve a production build over HTTPS or localhost. The first visit automatically prepares the app shell. Wait for **オフライン利用可** before disconnecting. Preparation verifies and caches only the HTML, JavaScript, CSS, worker, and WASM assets for that build. An older open tab can keep its active worker while a newer worker waits to take over. If the network is unavailable before the new version is prepared, the active worker opens a complete saved version and reads its original assets. Choosing **削除して自動準備を停止** removes saved shells and leaves an empty opt-out cache until manual preparation succeeds. Clearing site data or browser eviction can reset that preference. One active worker serializes these operations across tabs. The manifest is committed last. A failed write removes the partial shell. Navigation checks the complete shell, while subresource requests check the marker and one asset. The online-only upload module is fetched after approval and verification. Input, filenames, and comparison output are kept out of Cache Storage and are never queued for later transmission.
 
 ## Planning an optional comparison
 
@@ -61,3 +61,27 @@ uploading unnamed blobs to [the paid Worker](../cloud/README.md). Avoid
 confidential data. The client verifies the returned edit ranges with WASM
 and handles conflict resolution and saving locally. Declining or a failed
 job falls back to local comparison. Cancellation cannot recall sent bytes.
+
+## Isolated evaluation build
+
+For synthetic inputs only, run `npm run --prefix web build:isolated`.
+The build checks the output in `web/isolated/dist` separately from the
+public bundle. Serve only that directory on an unused loopback origin
+in a clean profile without extensions, sync or previously registered
+workers. Use no-store and restrict scripts, workers and connections to
+that origin. Block external networking during the test. The local server
+must stay available to serve WASM, the engine worker and Markdown on demand.
+
+1. Record requests and storage before opening the generated inputs.
+2. Compare two files, cancel another run and use **入力と結果を消去**.
+3. Reopen the page and check for empty fields, no result, no registered
+   workers and no data in Cache Storage, IndexedDB, OPFS or Web Storage.
+4. Check that only static local resources were requested. Stop the server
+   and discard the test profile. Repeat with a fresh origin after updates.
+
+The build omits the upload clients, verification script and offline worker.
+A self-hosting operator can change the served code. Profile recovery, swap,
+clipboard history, extensions, shared machines and user-saved files are
+outside the app's control. Clearing the UI provides no secure erasure
+guarantee. The public offline cache is a convenience for repeat use and
+does not establish a confidential computing environment.

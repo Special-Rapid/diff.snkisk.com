@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build && node scripts/build-offline.mjs",
+    "build:isolated": "vite build --mode isolated --outDir isolated/dist && node scripts/check-isolated.mjs",
     "check": "svelte-check --tsconfig ./tsconfig.json",
     "test": "node --experimental-strip-types --test"
   },
