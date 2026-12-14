@@ -15,8 +15,10 @@ function scan(input: Uint8Array): Scan | undefined {
   const offsets = [0];
   let points = 0;
   for (let i = 0; i < input.length; i++) {
-    if ((input[i] & 0xc0) !== 0x80 && ++points > maxPoints) return;
-    if (input[i] === 10 || i === input.length - 1) {
+    const byte = input[i];
+    if (byte === undefined) return;
+    if ((byte & 0xc0) !== 0x80 && ++points > maxPoints) return;
+    if (byte === 10 || i === input.length - 1) {
       offsets.push(i + 1);
       if (offsets.length > maxLines + 1) return;
     }
@@ -33,6 +35,7 @@ export interface Assignment {
 
 export function planAssignment(inputs: Uint8Array[]): Assignment | undefined {
   if (inputs.length !== 2 && inputs.length !== 3) return;
+  if (!inputs[0]) return;
   const base = scan(inputs[0]);
   if (!base) return;
   let best: { side: 1 | 2; target: Scan; size: number; saved: number } | undefined;
@@ -69,19 +72,25 @@ export function planAssignment(inputs: Uint8Array[]): Assignment | undefined {
 }
 
 // The consumer must verify reconstructed gaps against the original bytes.
+function coordinate(values: Uint32Array | number[], index: number) {
+  const value = values[index];
+  if (value === undefined) throw new RangeError("Missing coordinate");
+  return value;
+}
+
 function restoreOffsets(before: number[], after: number[]) {
   return (result: Uint32Array) => {
     if (result.length % 4 || result.length > 4 * maxLines) throw new Error("Invalid result length");
     let a = 0, b = 0;
     const ranges = new Uint32Array(result.length);
     for (let i = 0; i < result.length; i += 4) {
-      const start = result[i] / width, end = result[i + 1] / width;
-      const from = result[i + 2] / width, to = result[i + 3] / width;
+      const start = coordinate(result, i) / width, end = coordinate(result, i + 1) / width;
+      const from = coordinate(result, i + 2) / width, to = coordinate(result, i + 3) / width;
       if (![start, end, from, to].every(Number.isInteger) ||
           start < a || (i > 0 && start === a) || from < b || start - a !== from - b ||
           start > end || from > to || end >= before.length || to >= after.length ||
           (start === end && from === to)) throw new Error("Invalid result range");
-      ranges.set([before[start], before[end], after[from], after[to]], i);
+      ranges.set([coordinate(before, start), coordinate(before, end), coordinate(after, from), coordinate(after, to)], i);
       a = end;
       b = to;
     }

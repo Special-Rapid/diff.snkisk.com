@@ -155,7 +155,7 @@ export class JobStore extends DurableObject<CloudEnv> {
     return true;
   }
 
-  async alarm() {
+  override async alarm() {
     const now = Date.now();
     const sql = this.ctx.storage.sql;
     const rows = sql.exec<JobRow>("SELECT id, phase, created, record FROM jobs").toArray();

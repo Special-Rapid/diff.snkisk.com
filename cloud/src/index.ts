@@ -37,24 +37,24 @@ export class Compute extends DurableObject<Env> {
       const sql = store.sql;
       sql.exec("DELETE FROM tickets WHERE created <= ?", now - day);
       const rows = sql.exec("SELECT id, network, proof, created FROM tickets").toArray();
-      const active = rows.filter(r => Number(r.created) > now - lifetime);
+      const active = rows.filter(r => Number(r['created']) > now - lifetime);
       if (rows.length >= 40 || active.length >= 4 ||
-          rows.some(r => r.id === id || r.proof === proof) ||
-          rows.filter(r => r.network === network).length >= 4 ||
-          active.some(r => r.network === network)) return false;
+          rows.some(r => r['id'] === id || r['proof'] === proof) ||
+          rows.filter(r => r['network'] === network).length >= 4 ||
+          active.some(r => r['network'] === network)) return false;
       sql.exec("INSERT INTO tickets(id,network,proof,created) VALUES (?,?,?,?)", id, network, proof, now);
       return true;
     });
   }
 
-  async alarm() {
+  override async alarm() {
     const store = this.ctx.storage;
     store.sql.exec("DELETE FROM tickets WHERE created <= ?", Date.now() - day);
-    const first = store.sql.exec("SELECT MIN(created) AS oldest FROM tickets").one().oldest;
+    const first = store.sql.exec("SELECT MIN(created) AS oldest FROM tickets").one()['oldest'];
     if (first !== null) await store.setAlarm(Number(first) + day);
   }
 
-  async fetch(request: Request) {
+  override async fetch(request: Request) {
     const id = request.headers.get("X-Ticket");
     const network = request.headers.get("X-Network");
     if (!id || !network) return reject(403);
@@ -63,8 +63,8 @@ export class Compute extends DurableObject<Env> {
         "UPDATE tickets SET spent=1 WHERE id=? AND network=? AND spent=0 AND created>? RETURNING created",
         id, network, Date.now() - lifetime,
       ).toArray());
-    if (spent.length !== 1) return reject(403);
-    const deadline = Number(spent[0].created) + lifetime;
+    if (spent.length !== 1 || !spent[0]) return reject(403);
+    const deadline = Number(spent[0]['created']) + lifetime;
     const bytes = await readPairBody(request.body, Number(request.headers.get("X-Size")), deadline);
     if (!bytes) return reject(410);
     const inputs = pair(bytes);
