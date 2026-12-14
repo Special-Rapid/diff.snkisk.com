@@ -41,7 +41,7 @@ async function previousShell(path) {
 
 async function prepare() {
   if (await savedPaths(cacheName)) return;
-  const responses = await Promise.all(paths.map(async (path) => {
+  async function verifiedAsset(path) {
     const request = new Request(new URL(path, self.location.origin), {
       cache: path === "/" ? "no-cache" : "default",
       redirect: "error",
@@ -52,7 +52,11 @@ async function prepare() {
     const hash = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
     if (hash !== BUILD.assets[path]) throw new Error("Offline asset does not match this build");
     return [request, response];
-  }));
+  }
+  const responses = [];
+  for (let offset = 0; offset < paths.length; offset += 3) {
+    responses.push(...await Promise.all(paths.slice(offset, offset + 3).map(verifiedAsset)));
+  }
   const cache = await caches.open(cacheName);
   try {
     for (const [request, response] of responses) await cache.put(request, response);

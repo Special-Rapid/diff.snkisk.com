@@ -175,3 +175,19 @@ test("prepared subresources require only a commit marker and their own cache ent
   assert.equal(await (await page.route("/assets/diff_wasm_bg-old.wasm")).text(), "wasm");
   assert.equal(page.matches - before, 2);
 });
+
+test("automatic downloads are bounded and cover the last partial batch", async () => {
+  const assets = { "/": manifest.assets["/"] };
+  for (let i = 0; i < 6; i++) assets["/assets/file-" + i + ".js"] = manifest.assets["/"];
+  let active = 0, peak = 0, count = 0;
+  const page = worker(async () => {
+    count++;
+    peak = Math.max(peak, ++active);
+    await new Promise(resolve => setImmediate(resolve));
+    active--;
+    return new Response("html");
+  }, { ...manifest, assets });
+  assert.ok((await page.message("auto")).available);
+  assert.equal(count, 7);
+  assert.equal(peak, 3);
+});
