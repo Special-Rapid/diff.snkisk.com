@@ -5,3 +5,6 @@
   Permissions-Policy: camera=(), microphone=(), geolocation=()
 /service-worker.js
   Cache-Control: no-cache
+
+/
+  Cache-Control: public, max-age=0, must-revalidate, no-transform
