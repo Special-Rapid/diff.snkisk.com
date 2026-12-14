@@ -9,7 +9,7 @@ let fixtureNetwork = 0;
 async function request(url, token, method = "GET", body, requestOrigin = origin) {
   const headers = {
     Authorization: "Bearer " + token,
-    "CF-Connecting-IP": "192.0.2." + fixtureNetwork,
+    "X-Fixture": String(fixtureNetwork),
   };
   if (method !== "GET") headers.Origin = requestOrigin;
   return fetch(url, { method, body, headers, signal: AbortSignal.timeout(60000) });
@@ -40,9 +40,17 @@ async function compare(mode, input, expected, confirmGates = false) {
     if (confirmGates) {
       assert.equal((await request(root, token, "POST", admitted)).status, 201);
       assert.equal((await request(url + "/status", wrongToken)).status, 404);
+      const lineReservation = await fetch(origin + "/api/v1/reserve", {
+        method: "POST",
+        headers: {
+          Origin: origin, "X-Fixture": String(fixtureNetwork), "X-Diff-Consent": "line-ids-v1",
+          "X-Proof": "fixture-" + randomUUID(),
+        },
+      });
+      assert.equal(lineReservation.status, 429, "Both APIs must share the network quota");
       const differentId = randomUUID();
       const reusedProof = JSON.stringify({ id: differentId, mode, sizes, consent: true, proof: "fixture-" + id });
-      assert.equal((await request(root, wrongToken, "POST", reusedProof)).status, 403);
+      assert.equal((await request(root, wrongToken, "POST", reusedProof)).status, 429);
       const sameNetwork = JSON.stringify({
         id: differentId, mode, sizes, consent: true, proof: "fixture-" + differentId,
       });
@@ -85,15 +93,13 @@ assert.equal((await (await fetch(origin + "/api/cloud/status")).json()).enabled,
 await compare(2, buffers({ left: "a\nb\n", right: "a\nc\n" }), [2, 4, 2, 4], true);
 await compare(2, buffers({ left: "", right: "" }), []);
 await compare(3, buffers({ base: "a\nb\nc\n", left: "A\nb\nc\n", right: "a\nb\nC\n" }), [
-  0, 2, 0, 2, 0, 2, 1,
-  2, 4, 2, 4, 2, 4, 0,
-  4, 6, 4, 6, 4, 6, 2,
+  16, 0, 2, 0, 2, 4, 6, 4, 6,
 ]);
 if (process.argv.includes("--large")) {
   const length = 9_999_999;
   const emoji = "😀".repeat(length);
   await compare(3, buffers({ base: emoji + "A", left: emoji + "B", right: emoji + "C" }), [
-    0, 39_999_997, 0, 39_999_997, 0, 39_999_997, 4,
+    16, 0, 39_999_997, 0, 39_999_997, 0, 39_999_997, 0, 39_999_997,
   ]);
 }
 console.log("Cloud comparison verified for two-way, zero-length, and three-way inputs.");

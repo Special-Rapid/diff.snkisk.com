@@ -18,6 +18,7 @@ export interface Upload {
 export interface Job {
   id: string;
   hash: string;
+  containerSlot?: number;
   principal?: string;
   proofHash?: string;
   mode: Mode;

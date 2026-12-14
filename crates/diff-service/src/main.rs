@@ -7,10 +7,7 @@ use std::{
     str,
 };
 
-use diff_engine::{
-    Side, compare_lines,
-    merge::{MergeKind, plan_merge},
-};
+use diff_engine::{Side, compare_lines};
 use tiny_http::{Header, Method, Request, Response, Server};
 
 const MAX_INPUT: usize = 40_000_000;
@@ -97,7 +94,11 @@ fn read(root: &Path, slot: &str) -> Result<Vec<u8>, &'static str> {
 fn compare_two(root: &Path) -> Result<Vec<u8>, &'static str> {
     let before = read(root, "left")?;
     let after = read(root, "right")?;
-    let diff = compare_lines(&before, &after, MAX_CODE_POINTS, &mut || false)
+    edits(&before, &after)
+}
+
+fn edits(before: &[u8], after: &[u8]) -> Result<Vec<u8>, &'static str> {
+    let diff = compare_lines(before, after, MAX_CODE_POINTS, &mut || false)
         .map_err(|_| "comparison_failed")?;
     for side in [Side::Before, Side::After] {
         diff.reconstruct(side, &mut || false, |_| {})
@@ -120,28 +121,18 @@ fn compare_three(root: &Path) -> Result<Vec<u8>, &'static str> {
     let base = read(root, "base")?;
     let left = read(root, "left")?;
     let right = read(root, "right")?;
-    let plan = plan_merge(&base, &left, &right, MAX_CODE_POINTS, &mut || false)
-        .map_err(|_| "comparison_failed")?;
-    encode(
-        plan.blocks().iter().map(|block| {
-            [
-                block.base.start,
-                block.base.end,
-                block.left.start,
-                block.left.end,
-                block.right.start,
-                block.right.end,
-                match block.kind {
-                    MergeKind::Unchanged => 0,
-                    MergeKind::Left => 1,
-                    MergeKind::Right => 2,
-                    MergeKind::Identical => 3,
-                    MergeKind::Conflict => 4,
-                },
-            ]
-        }),
-        plan.blocks().len(),
-    )
+    // Send verified edits, not a server-selected merge or conflict decision.
+    let a = edits(&base, &left)?;
+    let b = edits(&base, &right)?;
+    let size = 4 + a.len() + b.len();
+    if size > MAX_OUTPUT {
+        return Err("output_budget_exceeded");
+    }
+    let mut output = Vec::with_capacity(size);
+    output.extend_from_slice(&(a.len() as u32).to_le_bytes());
+    output.extend(a);
+    output.extend(b);
+    Ok(output)
 }
 
 fn encode<const N: usize>(

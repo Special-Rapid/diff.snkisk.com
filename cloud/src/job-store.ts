@@ -1,6 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 import {
-  acceptResult, acceptUpload, cancel, claim, fail, newJob, permitUpload, queue, view,
+  acceptResult, acceptUpload, cancel, claim, fail, JOB_LIFETIME, newJob, permitUpload, queue, view,
 } from "./state.ts";
 import type { Job, Mode, Slot } from "./state.ts";
 
@@ -65,7 +65,8 @@ export class JobStore extends DurableObject<CloudEnv> {
 
   async admit(id: string, hash: string, principal: string, proofHash: string, mode: Mode, sizes: Sizes) {
     const now = Date.now();
-    const result = this.ctx.storage.transactionSync(() => {
+    await this.schedule(now + JOB_LIFETIME);
+    return this.ctx.storage.transactionSync(() => {
       const existing = this.get(id);
       if (existing) {
         if (existing.hash !== hash || mode !== existing.mode
@@ -80,7 +81,9 @@ export class JobStore extends DurableObject<CloudEnv> {
         now - proofLifetime, proofHash,
       ).one().count;
       if (usedProof) return { status: "proof_used" as const };
-      const active = sql.exec<{ count: number }>("SELECT count(*) AS count FROM jobs WHERE phase != 'cleaned'").one().count;
+      const active = sql.exec<Row>("SELECT record FROM jobs WHERE phase != 'cleaned'").toArray();
+      const occupied = new Set(active.map(row => (JSON.parse(row.record) as Job).containerSlot));
+      const slot = Array.from({ length: concurrency }, (_, i) => i).find(i => !occupied.has(i));
       const used = sql.exec<{ count: number }>("SELECT count(*) AS count FROM jobs WHERE created >= ?", now - day).one().count;
       const narrow = sql.exec<{ count: number }>(
         "SELECT count(*) AS count FROM jobs WHERE created >= ? AND json_extract(record, '$.principal') = ?",
@@ -90,17 +93,16 @@ export class JobStore extends DurableObject<CloudEnv> {
         "SELECT count(*) AS count FROM jobs WHERE phase != 'cleaned' AND json_extract(record, '$.principal') = ?",
         principal,
       ).one().count;
-      if (used >= daily || active >= concurrency || narrow >= dailyPerNetwork || owned >= 1) {
+      if (used >= daily || active.length >= concurrency || slot === undefined || narrow >= dailyPerNetwork || owned >= 1) {
         return { status: "busy" as const };
       }
       const job = newJob(id, hash, mode, sizes, now);
+      job.containerSlot = slot;
       job.principal = principal;
       job.proofHash = proofHash;
       this.save(job);
       return { status: "accepted" as const, job: view(job, now) };
     });
-    if (result.status === "accepted") await this.schedule(result.job.expiresAt);
-    return result;
   }
 
   getView(id: string, hash: string) {
@@ -125,7 +127,8 @@ export class JobStore extends DurableObject<CloudEnv> {
 
   obtain(id: string, nonce: string) {
     return this.change(id, (job) =>
-      claim(job, nonce, Date.now()) ? { mode: job.mode, uploads: job.uploads } : null,
+      job.containerSlot !== undefined && job.containerSlot >= 0 && job.containerSlot < concurrency &&
+      claim(job, nonce, Date.now()) ? { slot: job.containerSlot, mode: job.mode, uploads: job.uploads } : null,
     );
   }
 

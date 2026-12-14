@@ -1,29 +1,81 @@
-# Cloud comparison
+# Optional line ID comparison
 
-The browser can keep a comparison on the device or explicitly authorize a cloud job. The same-origin Worker accepts raw UTF-8 bytes in separate slots, without filesystem names. Each job requires an independent random capability. R2 is private. A SQLite Durable Object owns admission, write leases, output publication, and cleanup. The Workflow uses the job ID and invokes the Rust engine in a container with outbound Internet access disabled.
+The checked-in Worker has no route and rejects requests by default. It uses
+a SQLite-backed Durable Object on the Free plan. The browser must obtain
+consent for each job before verification and send only the encoded line IDs
+described in [the web planner](../web/README.md). Neither R2 nor Containers
+are used. The server cannot determine whether a client has shown its consent UI.
 
-The current configuration admits up to four active jobs and up to forty in a rolling day. Each input may contain up to 40 MB and 10 million Unicode code points. Jobs become inaccessible after 15 minutes or immediately upon cancellation. The cleanup alarm waits for outstanding writes to settle, then deletes the job prefix and retries deletion on failure. It checks cleaned prefixes again before dropping the minimal admission record. A bucket lifecycle rule is required as a fallback for writes that settle later than the cleanup checks. Application logs do not receive inputs, results, or authorization headers.
+A same-origin POST to `/api/v1/reserve` carries a Turnstile proof and no
+body. A single Durable Object owns the rolling budget. After Siteverify,
+one synchronous SQL transaction rejects repeated proofs and limits admission
+to four slots globally and one per network for 90 seconds, and 40 globally
+and four per network over 24 hours. Slots stay charged even on cancellation.
+A second POST to `/api/v1/compare` spends the network-bound ticket once,
+before reading the bounded ID body. A failed or ambiguous request is never
+retried with that ticket. Discard late responses and use local comparison
+when assistance is unavailable. An app quota cannot guarantee availability
+of the shared account's Free limits.
 
-## Run locally
+The response contains packed little-endian uint32 ranges in encoded byte
+coordinates. Protocol v1 uses the same Rust engine as the client. Only hashes
+of tickets and proofs, keyed network identifiers, timestamps and spent flags
+enter SQLite. Alarm cleanup and reservation-time pruning remove rows after
+24 hours. Database recovery history may retain metadata. Encoded inputs
+and results are transient, never written to the database or application logs.
 
-Build the web app as documented in [web](../web/README.md). Install and start Docker, then run these commands from the repository root:
+## Verification
+
+Build [the web WASM module](../web/README.md) first. From the repository root:
 
 ```sh
 npm ci --prefix cloud
 npm run --prefix cloud check
 npm test --prefix cloud
-node cloud/scripts/smoke-config.mjs /tmp/diff-cloud-smoke.json
-cloud/node_modules/.bin/wrangler dev --config /tmp/diff-cloud-smoke.json \
-  --ip 127.0.0.1 --port 19823
+bash cloud/test/run.sh
 ```
 
-Run `node cloud/scripts/smoke.mjs 19823` against a fresh local instance. Add `--large` for the three-input, 10-million-code-point case. The smoke test uses generated data and exercises the HTTP Worker, private local object storage, Workflows, and Docker. Its separate local entrypoint supplies deterministic verification. The deployment entrypoint always calls Siteverify.
+The loopback smoke test uses synthetic proofs and simulated network groups
+with real local Durable Object storage and WASM. Never deploy the test entrypoint.
+Remote activation requires separate application and verification hostnames,
+Turnstile credentials, a private admission salt and explicit activation.
 
-## Deployment prerequisites
+Static files are served directly. Only API paths invoke the Worker.
+Verification is served at `/api/cloud/check` on a separate origin; the
+parent checks the sending window, origin and per-comparison channel.
+Use the matching verification host and check the deployed frame policy
+before enabling admission. Build both WASM and the web assets before
+starting the smoke test or deploying.
 
-The checked-in configuration disables cloud processing and public routes. Test against isolated, access-restricted resources with generated data. Configure deployment-specific Turnstile keys and a secret admission salt. Set the browser workspace and verification origins before serving the first offline-capable build. Serve the isolated verification page from a dedicated hostname on the same Worker and register that hostname in Turnstile. Its script runs inside the verification frame and cannot reach the editor on the app origin. Verify the widget, intended hostname and action, and single-use proof with the actual configuration. Create a dedicated private Standard R2 bucket, configure its lifecycle as a backup to alarm cleanup, and check the paid-plan capacity and usage budget before accepting jobs. Verify that account-level logging and forwarding exclude request bodies and capability headers.
+## Opt-in full-text jobs on Workers Paid
 
-Record the Worker version and its container image. Verify successful and rejected jobs, cancellation, deletion, and cost in the target environment. Check HTTPS, the static asset security headers, and offline behavior before adding a production route. Disable admission using `CLOUD_ENABLED=false` if cloud processing needs to be suspended. Keep cleanup running until existing object prefixes are cleared. Check the previous release for matching Durable Object exports and assets before rolling traffic back.
+The separate paid.jsonc entrypoint retains the line ID API. Build the web
+app with VITE_CONTAINER_JOBS=true for the additional explicit choice. Both
+CLOUD_ENABLED and JOBS_ENABLED must be true for /api/jobs. Use environment-specific
+private R2 buckets with a one-day expiration rule as a backstop, separate
+Workflows, verification hosts and secrets. Leave public bucket access off.
+Enable only one deployment for admissions at a time.
 
-A new reservation requires server-verified visitor proof. Before reaching the storage or compute stages, the JobStore checks the global budget and the per-network budget in the same SQLite transaction that writes the reservation. Verification happens outside that transaction. Retrying the same authorized reservation returns its existing state without consuming another quota slot.
-The network limit is one active reservation and four reservations per rolling day per IPv4 address or IPv6 /64. Cancellation immediately revokes result access. The reservation continues to count toward the limits until the first cleanup succeeds. This includes clients sharing an address. No raw address is stored in the JobStore. Verified proof hashes are retained briefly to prevent double redemption, even when upstream verification races.
+Both APIs reserve from the same rolling budget above. If job creation fails
+after reservation, the reservation stays charged. A second transaction in
+JobStore assigns one of four fixed container slots until cleanup. Each slot
+starts a fresh Rust process with internet access disabled. Workflow input is
+a random job ID. JobStore holds hashes and object references, never text.
+Use a random 32-byte bearer capability for all operations on a job.
+Upload each declared UTF-8 input (up to 40,000,000 bytes and 10,000,000
+Unicode scalar values) before requesting comparison. Retrieve only verified
+edit coordinates. Three-way results prefix the two edit streams with the
+little-endian uint32 byte length of the first stream.
+
+Access ends after 15 minutes or cancellation. The client requests cancellation
+after retrieval. Cleanup allows two minutes for outstanding writes and retries
+failed deletes. Storage deletion is asynchronous. Keep the alarm handler and
+bucket binding deployed during rollback. To stop new jobs, disable the job
+flag and remove the build option. This also stops retrieval, so drain first
+for planned changes. Never use real private inputs in smoke tests.
+
+For local testing with Docker, after building web assets, generate a temporary
+config with `node cloud/scripts/smoke-config.mjs "$TMPDIR/diff-test.json"`.
+Start Wrangler dev with --local, that config, fresh storage and port 19823.
+Run `node cloud/scripts/smoke.mjs 19823 --large` in another terminal. The
+fixture injects synthetic network identities and proofs. Never deploy it.

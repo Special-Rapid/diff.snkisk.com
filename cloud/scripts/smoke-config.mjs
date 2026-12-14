@@ -1,7 +1,7 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 
-const source = new URL("../wrangler.jsonc", import.meta.url);
+const source = new URL("../paid.jsonc", import.meta.url);
 const config = JSON.parse(await readFile(source, "utf8"));
 const localPath = (path) => fileURLToPath(new URL(path, source));
 delete config.$schema;
@@ -12,7 +12,7 @@ for (const container of config.containers) {
 }
 const port = process.argv[3] ?? "19823";
 Object.assign(config.vars, {
-  CLOUD_ENABLED: "true",
+  CLOUD_ENABLED: "true", JOBS_ENABLED: "true",
   APP_ORIGIN: "http://127.0.0.1:" + port,
   TURNSTILE_ORIGIN: "http://localhost:" + port,
   TURNSTILE_SITEKEY: "1x00000000000000000000AA",

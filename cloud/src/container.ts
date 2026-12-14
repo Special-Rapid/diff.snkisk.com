@@ -7,12 +7,27 @@ const computeDeadline = 48_000;
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 export class DiffContainer extends DurableObject<{ JOB_INPUTS: R2Bucket }> {
+  private busy = false;
+
   async execute(
+    id: string, attempt: string, mode: Mode, uploads: Partial<Record<Slot, Upload>>,
+  ): Promise<number> {
+    if (this.busy) throw new Error("Compute slot occupied");
+    this.busy = true;
+    try {
+      return await this.runFresh(id, attempt, mode, uploads);
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  private async runFresh(
     id: string, attempt: string, mode: Mode, uploads: Partial<Record<Slot, Upload>>,
   ): Promise<number> {
     const container = this.ctx.container;
     if (!container) throw new Error("No compute container");
-    if (!container.running) container.start({ image: container.images.base, instance: "basic", enableInternet: false });
+    if (container.running) await container.destroy();
+    container.start({ image: container.images.base, instance: "basic", enableInternet: false });
     const port = container.getTcpPort(8080);
     const signal = AbortSignal.timeout(computeDeadline);
     const resultKey = id + "/results/" + attempt;
@@ -49,8 +64,8 @@ export class DiffContainer extends DurableObject<{ JOB_INPUTS: R2Bucket }> {
       const response = await port.fetch("http://container/compare/" + mode, { method: "POST", signal });
       const length = response.headers.get("Content-Length");
       const size = length === null ? NaN : Number(length);
-      const width = mode === 2 ? 16 : 28;
-      if (!response.ok || !Number.isSafeInteger(size) || size < 0 || size > RESULT_LIMIT || size % width !== 0) {
+      const header = mode === 2 ? 0 : 4;
+      if (!response.ok || !Number.isSafeInteger(size) || size < header || size > RESULT_LIMIT || (size - header) % 16 !== 0) {
         throw new Error("Compute container did not return a complete result");
       }
       stage = "result";

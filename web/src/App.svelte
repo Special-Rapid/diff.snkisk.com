@@ -1,10 +1,12 @@
 <script lang="ts">
+  import { compareInCloud } from "./cloud";
+  import { tick } from "svelte";
+  import { requestRanges, verificationFor } from "./assist";
   import InputPane from "./InputPane.svelte";
   import OfflineControl from "./OfflineControl.svelte";
   import Result from "./Result.svelte";
   import { compare } from "./engine";
-  import { cloudVerificationOrigin, compareInCloud } from "./cloud";
-  import type { Comparison, Mode, Revision } from "./engine";
+  import type { Comparison, Inputs, Mode, Revision } from "./engine";
 
   const baseSample = "利用案内\n\n当サービスのご利用にあたってのご案内です。\n\nお支払い方法\nご利用料金のお支払いは、以下の方法からお選びいただけます。\n- クレジットカード（VISA、Mastercard、JCB）\n- 銀行振込\n- コンビニ決済\n\n詳細はヘルプをご確認ください。";
   const leftSample = baseSample.replace("- 銀行振込", "- 銀行振込（振込手数料はお客様のご負担）");
@@ -18,33 +20,86 @@
   let running = $state<AbortController | null>(null);
   let message = $state("");
   let failed = $state(false);
-  let cloudConsent = $state(false);
-  let proofFrame = $state<HTMLIFrameElement>();
-  let proof = $state("");
-  let checkError = $state(false);
-  let checkChannel = $state("");
-  let verificationOrigin = $state("");
-  let checkingCloud = $state(false);
-  let setting = $state<"automatic" | "local" | "cloud">("automatic");
-  let inputGeneration = 0;
+
+  let setting = $state<"local" | "auto" | "assist" | "full">("local");
+  let consent = $state<{ pair: string; size: number; start: () => void; decide: (proof: string) => void } | null>(null);
+  let verify = $state("");
+  let frame = $state<HTMLIFrameElement>();
+  let allowButton = $state<HTMLButtonElement>();
   let compareButton: HTMLButtonElement;
-  let usesCloud = $state(false);
+  let sent = $state<"" | "本文" | "行ID">("");
+  const verificationOrigin = verificationFor(location.origin);
+  const jobsAvailable = import.meta.env.VITE_CONTAINER_JOBS === "true" && !!verificationOrigin;
+
+  function acceptProof(event: MessageEvent) {
+    if (!verify || event.origin !== verificationOrigin || !frame?.contentWindow ||
+        event.source !== frame.contentWindow || event.data?.channel !== verify) return;
+    const proof = event.data.proof;
+    consent?.decide(event.data.type === "cloud-check-ok" && typeof proof === "string" &&
+      proof.length <= 2048 ? proof : "");
+  }
+
+  async function offer(body: Uint8Array<ArrayBuffer>, side: number, signal: AbortSignal, full?: Inputs) {
+    if (!verificationOrigin || signal.aborted || !navigator.onLine) return null;
+    const proof = await new Promise<string>((resolve) => {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const cancel = () => decide("");
+      function decide(value: string) {
+        clearTimeout(timer);
+        signal.removeEventListener("abort", cancel);
+        consent = null;
+        verify = "";
+        if (!signal.aborted) compareButton.focus();
+        resolve(value);
+      }
+      signal.addEventListener("abort", cancel, { once: true });
+      consent = { pair: full && mode === 3 ? "基準・左・右" : mode === 2 ? "変更前と変更後" : side === 1 ? "基準と左" : "基準と右",
+        size: full ? panels.reduce((n, p) => n + full[p.revision].size, 0) : body.byteLength, decide,
+        start() {
+          if (verify || signal.aborted) return;
+          verify = crypto.randomUUID();
+          message = "クラウドの利用確認中です。";
+          timer = setTimeout(cancel, 60_000);
+          void tick().then(() => { if (!signal.aborted && verify) frame?.focus(); });
+        },
+      };
+      message = "送信する内容を確認してください。";
+      void tick().then(() => { if (consent && !signal.aborted) allowButton?.focus(); });
+    });
+    if (signal.aborted) return null;
+    if (!proof) {
+      message = "端末内で比較しています。";
+      return null;
+    }
+    message = "クラウドの受付を確認しています。";
+    try {
+      if (full) {
+        return await compareInCloud(mode, full, signal, proof, () => {
+          sent = "本文";
+          message = "本文を送信してクラウドで比較しています。";
+        });
+      }
+      return await requestRanges(body, proof, signal, () => {
+        sent = "行ID";
+        message = "行IDを送信して比較しています。";
+      });
+    } catch {
+      if (!signal.aborted) message = "クラウドが利用できないため、端末内で比較しています。";
+      return null;
+    }
+  }
 
   const panels = $derived<{ revision: Revision; label: string }[]>(mode === 2
     ? [{ revision: "left", label: "元のテキスト（変更前）" }, { revision: "right", label: "比較するテキスト（変更後）" }]
     : [{ revision: "base", label: "基準のテキスト" }, { revision: "left", label: "左のテキスト" }, { revision: "right", label: "右のテキスト" }]);
 
   function invalidate() {
-    inputGeneration += 1;
     running?.abort();
     running = null;
+    sent = "";
     result = null;
     message = "";
     failed = false;
-    cloudConsent = false;
-    proof = "";
-    checkError = false;
-    usesCloud = false;
   }
 
   function setMode(value: Mode) {
@@ -69,108 +124,49 @@
     text = { base: baseSample, left: mode === 2 ? baseSample : leftSample, right: rightSample };
   }
 
-  function setProcessing(event: Event) {
-    invalidate();
-    const select = event.currentTarget as HTMLSelectElement;
-    if (select.value === "automatic" || select.value === "local" || select.value === "cloud") {
-      setting = select.value;
-    }
-  }
-
-  async function showCloudConsent() {
-    const generation = inputGeneration;
-    checkingCloud = true;
-    try {
-      const origin = navigator.onLine ? await cloudVerificationOrigin() : null;
-      if (generation !== inputGeneration) return false;
-      if (!origin) return false;
-      verificationOrigin = origin;
-      checkChannel = crypto.randomUUID();
-      cloudConsent = true;
-      return true;
-    } finally {
-      checkingCloud = false;
-    }
-  }
-
-  function acceptCloudProof(event: MessageEvent) {
-    if (!cloudConsent || event.source !== proofFrame?.contentWindow || event.origin !== verificationOrigin
-      || event.data?.channel !== checkChannel) return;
-    if (event.data?.type === "cloud-check-ok" && typeof event.data.proof === "string"
-      && event.data.proof.length > 0 && event.data.proof.length <= 2048) {
-      proof = event.data.proof;
-      checkError = false;
-    } else if (["cloud-check-expired", "cloud-check-error"].includes(event.data?.type)) {
-      proof = "";
-      checkError = event.data.type === "cloud-check-error";
-    }
-  }
-
-  $effect(() => {
-    if (!cloudConsent || proof || checkError) return;
-    const timer = setTimeout(() => { checkError = true; }, 12000);
-    return () => clearTimeout(timer);
-  });
-
-  const inputBlob = (side: Revision) => files[side] ?? new Blob([text[side]]);
-
-  async function chooseComparison() {
-    if (running) { running.abort(); return; }
-    if (checkingCloud) return;
-    if (setting === "local") { await run(); return; }
-
-    const sizes = panels.map(({ revision }) => inputBlob(revision).size);
-    const preferCloud = sizes.every((size) => size <= 40_000_000)
-      && sizes.reduce((sum, size) => sum + size, 0) > 30_000_000;
-    if (setting === "automatic" && !preferCloud) { await run(); return; }
-    if (setting === "cloud" && sizes.some((size) => size > 40_000_000)) {
-      failed = true;
-      message = "クラウド処理は各入力40 MBまでです。";
-      return;
-    }
-    const generation = inputGeneration;
-    if (await showCloudConsent() || generation !== inputGeneration) return;
-    if (setting === "automatic") { await run(); return; }
-    failed = true;
-    message = "クラウド処理は現在利用できません。";
-  }
-
-  async function run(remote = false, authorisation = "") {
-    if (cloudConsent) compareButton.focus();
+  async function run() {
     invalidate();
     const controller = new AbortController();
     running = controller;
-    usesCloud = remote;
     message = "比較しています。";
+    const blob = (side: Revision) => files[side] ?? new Blob([text[side]]);
     try {
-      const inputs = { base: inputBlob("base"), left: inputBlob("left"), right: inputBlob("right") };
-      const next = remote ? await compareInCloud(mode, inputs, controller.signal, authorisation)
-        : await compare(mode, inputs, controller.signal);
+      const inputs = { base: blob("base"), left: blob("left"), right: blob("right") };
+      const assist = !!verificationOrigin && (setting === "assist" || (setting === "auto" &&
+        panels.reduce((n, p) => n + inputs[p.revision].size, 0) >= 1_000_000));
+      const full = jobsAvailable && setting === "full";
+      const next = await compare(mode, inputs, controller.signal, assist || full
+        ? (body, side) => offer(body, side, controller.signal, full ? inputs : undefined)
+        : undefined, full);
       if (running !== controller) return;
       result = next;
-      message = "比較が完了しました。";
+      message = next.assisted ? (full ? "クラウドの比較結果を端末で照合しました。" : "クラウド補助で比較が完了しました。")
+        : sent ? sent + "の送信を試みた後、端末内で比較を完了しました。"
+        : full ? "本文を送信せず、端末内で比較を完了しました。"
+        : assist ? "行IDを送信せず、端末内で比較を完了しました。" : "比較が完了しました。";
     } catch (error) {
       if (running !== controller) return;
       failed = !controller.signal.aborted;
-      usesCloud = false;
       message = failed ? (error instanceof Error ? error.message : "比較に失敗しました。") : "比較を取り消しました。";
-      if (failed && !remote && setting === "automatic") void showCloudConsent();
+      if (sent) message += " 送信済みの" + sent + "は取り消せません。";
     } finally {
-      if (running === controller) running = null;
+      if (running === controller) {
+        running = null;
+        controller.abort();
+      }
     }
   }
 </script>
 
-<svelte:window onmessage={acceptCloudProof} />
+<svelte:window onmessage={acceptProof} />
 
 <div class="workspace">
   <header class="masthead">
     <span class="wordmark">diff.snkisk.com</span>
-    <span class="local-status">{usesCloud ? "クラウドで処理" : "端末内で処理"}</span>
+    <span class="local-status">{sent ? sent + "の送信を試行済み" : "本文は端末内"}</span>
   </header>
   <main>
     <h1>テキスト比較</h1>
-    <p class="encoding">行単位・UTF-8</p>
     <nav aria-label="比較方式" class="tabs">
       <button type="button" aria-pressed={mode === 2} onclick={() => setMode(2)}>2-way</button>
       <button type="button" aria-pressed={mode === 3} onclick={() => setMode(3)}>3-way</button>
@@ -189,32 +185,43 @@
     </div>
     <div class="toolbar">
       <div class="toolbar-actions">
-        <button class="primary" type="button" aria-disabled={checkingCloud} bind:this={compareButton} onclick={chooseComparison}>
+        <button class="primary" type="button" bind:this={compareButton} onclick={() => running ? running.abort() : run()}>
           {running ? "取り消す" : "比較する"}
         </button>
-        <button type="button" onclick={example}>サンプル</button>
-        <label class="processing-control">
-          処理方法
-          <select value={setting} onchange={setProcessing}>
-            <option value="automatic">自動</option>
+        <label class="processing">処理方法
+          <select bind:value={setting} onchange={invalidate}>
             <option value="local">端末内のみ</option>
-            <option value="cloud">クラウド</option>
+            <option value="auto">自動（大容量で提案）</option>
+            <option value="assist">クラウド補助を試す</option>
+            {#if jobsAvailable}<option value="full">クラウドで比較（本文を送信）</option>{/if}
           </select>
         </label>
+        <button type="button" onclick={example}>サンプル</button>
       </div>
       <OfflineControl />
+      <span class="encoding">文字コード：UTF-8</span>
     </div>
-    {#if cloudConsent}
-      <section class="cloud-consent" aria-labelledby="cloud-consent-heading">
-        <h2 id="cloud-consent-heading">この入力をクラウドに送信しますか？</h2>
-        <p>入力本文をこのサービスへ送信し、比較のために一時保存します。ジョブは作成から15分で失効します。機密情報の取り扱いには対応していません。</p>
-        <iframe bind:this={proofFrame} src={verificationOrigin + "/api/cloud/check?channel=" + checkChannel} sandbox="allow-scripts allow-same-origin"
-          referrerpolicy="no-referrer" title="クラウド利用の確認"></iframe>
-        {#if checkError}<p role="status">クラウド利用を確認できません。端末内で比較できます。</p>
-        {:else if !proof}<p role="status">クラウド利用を確認しています。</p>{/if}
-        <button class="primary" type="button" disabled={!proof} onclick={() => run(true, proof)}>送信して比較</button>
-        <button type="button" onclick={() => run()}>端末内で比較</button>
-        <button type="button" onclick={() => { cloudConsent = false; proof = ""; checkError = false; compareButton.focus(); }}>閉じる</button>
+    {#if consent}
+      <section class="consent" aria-labelledby="offer-title">
+        {#if setting === "full"}
+          <h2 id="offer-title">{consent.pair}の本文を送信しますか？</h2>
+          <p>Cloudflareで利用確認後、本文 {consent.size.toLocaleString("ja-JP")} バイトを送信します。ファイル名は送りません。機密情報は「端末内で続ける」を選んでください。</p>
+          <p>本文と結果は非公開のクラウドに一時保存します。取得後や取消時に削除を依頼し、受付から15分でアクセスを停止します。削除完了まで時間がかかる場合があります。</p>
+        {:else}
+          <h2 id="offer-title">{consent.pair}の行IDを送信しますか？</h2>
+          <p>送信量は {consent.size.toLocaleString("ja-JP")} バイトです。本文とファイル名は端末に残ります。行IDから行の順序や繰り返しが分かります。</p>
+          <p>同意するとCloudflareで利用確認を行い、受付後に行IDを送信します。行IDは保存しません。利用できない場合は端末内で比較します。</p>
+        {/if}
+        {#if verify && verificationOrigin}
+          <iframe title="クラウド利用の確認" bind:this={frame} src={verificationOrigin + "/api/cloud/check?channel=" + verify} referrerpolicy="no-referrer"></iframe>
+        {/if}
+        <div class="toolbar-actions">
+          <button type="button" class="primary" bind:this={allowButton} disabled={!!verify}
+            onclick={() => consent?.start()}>
+            今回だけ同意して送信
+          </button>
+          <button type="button" onclick={() => consent?.decide("")}>端末内で続ける</button>
+        </div>
       </section>
     {/if}
     {#if failed}
