@@ -26,8 +26,10 @@ export class DiffContainer extends DurableObject<{ JOB_INPUTS: R2Bucket }> {
   ): Promise<number> {
     const container = this.ctx.container;
     if (!container) throw new Error("No compute container");
+    const image = container.images["base"];
+    if (!image) throw new Error("Missing compute image");
     if (container.running) await container.destroy();
-    container.start({ image: container.images.base, instance: "basic", enableInternet: false });
+    container.start({ image, instance: "basic", enableInternet: false });
     const port = container.getTcpPort(8080);
     const signal = AbortSignal.timeout(computeDeadline);
     const resultKey = id + "/results/" + attempt;

@@ -6,7 +6,7 @@
   let active = $state(0);
   let choices = $state<Record<number, Revision>>({});
   let loading = $state(false);
-  let snippets = $state<Awaited<ReturnType<typeof preview>>[]>([]);
+  let snippets = $state<(Awaited<ReturnType<typeof preview>> & { revision: Revision })[]>([]);
   let previewError = $state(false);
   let showMarkdown = $state(false);
   let markdownModule = $state<Awaited<ReturnType<typeof loadMarkdown>>>();
@@ -46,7 +46,7 @@
     let current = true;
     loading = true;
     previewError = false;
-    Promise.all(revisions.map((side) => preview(result.inputs[side], ranges[side]))).then(
+    Promise.all(revisions.map(async (revision) => ({ revision, ...await preview(result.inputs[revision], ranges[revision]) }))).then(
       (value) => { if (current) { snippets = value; loading = false; } },
       () => { if (current) { previewError = true; loading = false; } },
     );
@@ -62,11 +62,12 @@
     const parts: Blob[] = [];
     for (let blockIndex = 0; blockIndex < result.ranges.length / 7; blockIndex += 1) {
       const block = mergeBlock(result.ranges, blockIndex);
-      const revision: Revision = block.kind === 0 ? "base"
+      const revision = block.kind === 0 ? "base"
         : block.kind === 3 ? "left"
         : block.kind === 2 ? "right"
         : block.kind === 4 ? choices[blockIndex]
         : "left";
+      if (revision === undefined) return;
       parts.push(result.inputs[revision].slice(...block[revision]));
     }
     download(new Blob(parts, { type: "text/plain;charset=utf-8" }), "merged.txt");
@@ -106,7 +107,7 @@
       <div class="diff-columns" class:three={result.mode === 3}>
         {#each snippets as part, number}
           <div class="diff-column">
-            <div class="revision-title">{result.mode === 2 ? (number === 0 ? "変更前" : "変更後") : labels[revisions[number]]}</div>
+            <div class="revision-title">{result.mode === 2 ? (number === 0 ? "変更前" : "変更後") : labels[part.revision]}</div>
             <pre class="context">{part.before}</pre>
             <div class="change" class:removed={number === 0} class:added={number > 0}>
               <span aria-hidden="true">{number === 0 ? "−" : "+"}</span>
@@ -123,14 +124,15 @@
       </div>
       <footer class="result-footer" aria-live="polite">
         <span>変更 {active + 1} / {edits.length.toLocaleString("ja-JP")}</span>
-        {#if conflict}
+        {#if conflict && index !== undefined}
+          {@const conflictIndex = index}
           <fieldset>
             <legend>競合の解決</legend>
             {#each revisions as revision}
               <button
                 type="button"
-                aria-pressed={choices[index] === revision}
-                onclick={() => { choices[index] = revision; }}
+                aria-pressed={choices[conflictIndex] === revision}
+                onclick={() => { choices[conflictIndex] = revision; }}
               >{labels[revision]}を採用</button>
             {/each}
           </fieldset>

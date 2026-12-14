@@ -42,7 +42,7 @@ function store(env: Environment) {
 }
 
 export class ComparisonWorkflow extends WorkflowEntrypoint<Environment, Payload> {
-  async run(event: WorkflowEvent<Payload>, step: WorkflowStep) {
+  override async run(event: WorkflowEvent<Payload>, step: WorkflowStep) {
     const { jobId } = event.payload;
     await step.do("compare and verify", {
       retries: { limit: 1, delay: "65 seconds", backoff: "constant" },
@@ -125,7 +125,7 @@ async function api(request: Request, url: URL, env: Environment, verify: typeof 
   }
 
   const match = /^\/api\/jobs\/([^/]+)(?:\/(inputs\/([^/]+)|compare|result|status|cancel))?$/.exec(url.pathname);
-  if (!match || !jobIdFormat.test(match[1])) return json(404, { error: "not_found" });
+  if (!match || !match[1] || !jobIdFormat.test(match[1])) return json(404, { error: "not_found" });
   const id = match[1];
   const action = match[2];
   if (action?.startsWith("inputs/") && request.method === "PUT") {

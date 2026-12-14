@@ -30,7 +30,7 @@
   let compareButton: HTMLButtonElement;
   let sent = $state<"" | "本文" | "行ID">("");
   const verificationOrigin = isolated ? null : verificationFor(location.origin);
-  const jobsAvailable = import.meta.env.VITE_CONTAINER_JOBS === "true" && !!verificationOrigin;
+  const jobsAvailable = import.meta.env["VITE_CONTAINER_JOBS"] === "true" && !!verificationOrigin;
 
   function acceptProof(event: MessageEvent<unknown>) {
     if (!verify || event.origin !== verificationOrigin || !frame?.contentWindow ||

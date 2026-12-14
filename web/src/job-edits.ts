@@ -21,8 +21,9 @@ export function eligibleForJob(input: Uint8Array) {
 // The remaining records describe base→right. WASM verifies both against source bytes.
 export function unpackEdits(data: Uint32Array, three: boolean) {
   if (!three && data.length % 4 === 0) return [data, new Uint32Array()] as const;
-  if (three && data.length % 4 === 1 && data[0] % 16 === 0 && data[0] <= data.byteLength - 4) {
-    const split = 1 + data[0] / 4;
+  const size = data[0];
+  if (three && size !== undefined && data.length % 4 === 1 && size % 16 === 0 && size <= data.byteLength - 4) {
+    const split = 1 + size / 4;
     return [data.subarray(1, split), data.subarray(split)] as const;
   }
   throw new Error("比較結果の形式が正しくありません。");

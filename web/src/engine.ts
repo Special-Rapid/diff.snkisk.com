@@ -18,16 +18,20 @@ export interface Block {
 }
 
 function pair(ranges: Uint32Array, index: number): Range {
-  return [ranges[index], ranges[index + 1]];
+  const start = ranges[index], end = ranges[index + 1];
+  if (start === undefined || end === undefined) throw new RangeError("Missing range");
+  return [start, end];
 }
 
 export function mergeBlock(ranges: Uint32Array, index: number): Block {
   const offset = index * 7;
+  const kind = ranges[offset + 6];
+  if (kind === undefined) throw new RangeError("Missing merge block");
   return {
     base: pair(ranges, offset),
     left: pair(ranges, offset + 2),
     right: pair(ranges, offset + 4),
-    kind: ranges[offset + 6],
+    kind,
   };
 }
 
@@ -107,7 +111,10 @@ export async function preview(input: Blob, [start, end]: Range) {
     const bytes = new Uint8Array(await input.slice(begin, finish).arrayBuffer());
     let first = 0;
     // The excerpt can begin in the middle of a UTF-8 code point.
-    while (first < bytes.length && (bytes[first] & 0xc0) === 0x80) first += 1;
+    for (const byte of bytes) {
+      if ((byte & 0xc0) !== 0x80) break;
+      first += 1;
+    }
     // Streaming mode with a local decoder omits an incomplete trailing code point.
     const decoder = new TextDecoder("utf-8", { ignoreBOM: true, fatal: true });
     return decoder.decode(bytes.subarray(first), { stream: true });

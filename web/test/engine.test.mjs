@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { exportDifference, preview } from "../src/engine.ts";
+import { exportDifference, mergeBlock, preview } from "../src/engine.ts";
 
 test("bounded excerpts never invent a replacement character at a UTF-8 boundary", async () => {
   const before = "猫" + "a".repeat(1022);
@@ -31,4 +31,10 @@ test("difference JSON preserves byte offsets across export chunks", async () => 
     assert.equal(report.changes.length, count);
     assert.deepEqual(report.changes.flat(), Array.from(flat));
   }
+});
+
+test("incomplete merge blocks cannot select a revision", () => {
+  assert.throws(() => mergeBlock(new Uint32Array(6), 0), RangeError);
+  assert.throws(() => mergeBlock(new Uint32Array(7), 1), RangeError);
+  assert.equal(mergeBlock(new Uint32Array(7), 0).kind, 0);
 });

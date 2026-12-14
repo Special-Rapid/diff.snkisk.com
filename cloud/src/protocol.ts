@@ -16,6 +16,7 @@ export function pair(body: Uint8Array): [Uint8Array, Uint8Array] | null {
     let id = 0;
     for (let j = 0; j < 6; j++) {
       const digit = body[i + j];
+      if (digit === undefined) return null;
       if (digit >= 48 && digit <= 57) id = id * 16 + digit - 48;
       else if (digit >= 97 && digit <= 102) id = id * 16 + digit - 87;
       else return null;
