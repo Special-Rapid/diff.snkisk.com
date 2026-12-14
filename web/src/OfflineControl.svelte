@@ -44,7 +44,7 @@
     }
   }
 
-  async function prepare() {
+  async function prepare(automatic = false) {
     busy = true;
     let timeout: ReturnType<typeof setTimeout> | undefined;
     try {
@@ -57,9 +57,10 @@
       ]);
       const worker = navigator.serviceWorker.controller ?? registration.active;
       if (!worker) throw new Error("Offline worker not available");
-      const cached = await command(worker, "prepare");
+      const cached = await command(worker, automatic ? "auto" : "prepare");
       retained = cached.retained;
-      if (cached.version !== version) availability = "update";
+      if (cached.disabled && !cached.available) availability = "empty";
+      else if (cached.version !== version) availability = "update";
       else if (!cached.available) availability = "failure";
       else availability = navigator.serviceWorker.controller ? "ready" : "reload";
     } catch {
@@ -92,7 +93,7 @@
 
   onMount(() => {
     if (!supported) return;
-    void status();
+    void prepare(true);
     const handle = (event: MessageEvent<unknown>) => {
       if (!cacheChanged(event.data)) return;
       if (busy) refreshPending = true;
@@ -112,14 +113,16 @@
     <span role="status">
       {#if busy}オフライン設定を更新しています。
       {:else if availability === "ready"}オフライン利用可
-      {:else if availability === "reload"}準備済み。再読み込みして有効にできます。
+      {:else if availability === "reload"}オフラインの準備ができました。次回から利用できます。
       {:else if availability === "update"}版を切り替えるには、ほかのタブを閉じて開き直してください。
       {:else if availability === "failure"}オフライン設定を更新できませんでした。
       {/if}
     </span>
-    <button type="button" class="compact" disabled={busy || availability === "ready" || availability === "reload"} onclick={prepare}>オフラインの準備</button>
+    {#if !busy && (availability === "empty" || availability === "failure")}
+      <button type="button" class="compact" onclick={() => prepare()}>オフラインの準備</button>
+    {/if}
     {#if retained}
-      <button type="button" class="compact" disabled={busy} onclick={remove}>準備データを削除</button>
+      <button type="button" class="compact" disabled={busy} onclick={remove}>削除して自動準備を停止</button>
     {/if}
   </div>
 {/if}

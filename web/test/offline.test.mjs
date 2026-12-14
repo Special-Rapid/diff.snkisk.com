@@ -16,6 +16,7 @@ const template = await readFile(new URL("../offline/service-worker.js", import.m
 
 function worker(fetchAsset, build = manifest, storage = new Map([["unrelated", new Map()]])) {
   const listeners = new Map();
+  let matches = 0;
   runInNewContext(template.replace("/* BUILD_MANIFEST */", "const BUILD = " + JSON.stringify(build) + ";"), {
     Request, Response, URL, Uint8Array, crypto: webcrypto,
     fetch: fetchAsset,
@@ -25,7 +26,7 @@ function worker(fetchAsset, build = manifest, storage = new Map([["unrelated", n
       addEventListener: (name, callback) => listeners.set(name, callback),
     },
     caches: {
-      async match(request, { cacheName }) { return storage.get(cacheName)?.get(request.url)?.clone(); },
+      async match(request, { cacheName }) { matches++; return storage.get(cacheName)?.get(request.url)?.clone(); },
       async open(name) {
         if (!storage.has(name)) storage.set(name, new Map());
         return { async put(request, response) { storage.get(name).set(request.url, response); } };
@@ -37,6 +38,7 @@ function worker(fetchAsset, build = manifest, storage = new Map([["unrelated", n
 
   return {
     storage,
+    get matches() { return matches; },
     message(action, version = build.version) {
       return new Promise((resolve, reject) => listeners.get("message")({
         data: { action, version },
@@ -73,7 +75,7 @@ test("conflicting prepare and removal run in order without recreating data", asy
   release();
   assert.equal((await prepare).available, true);
   assert.equal((await remove).available, false);
-  assert.deepEqual([...harness.storage.keys()], ["unrelated"]);
+  assert.deepEqual([...harness.storage.keys()], ["unrelated", "diff-offline-disabled"]);
   assert.equal((await harness.message("status")).available, false);
 });
 
@@ -128,4 +130,48 @@ test("a new worker starts the complete prepared version when the network is unav
 
   await next.message("remove");
   await assert.rejects(next.route("/", "GET", "navigate"), /offline/);
+});
+
+test("automatic preparation respects removal across tabs and worker restarts", async () => {
+  const requests = [];
+  const fetchAsset = async request => {
+    requests.push([new URL(request.url).pathname, request.cache]);
+    return new Response(request.url.endsWith(".wasm") ? "wasm" : "html");
+  };
+  const first = worker(fetchAsset);
+  assert.equal((await first.message("auto")).available, true);
+  assert.deepEqual(requests, [["/assets/diff_wasm_bg-old.wasm", "default"], ["/", "no-cache"]]);
+  const remove = first.message("remove");
+  const delayed = first.message("auto");
+  assert.equal((await remove).retained, false);
+  assert.equal((await delayed).disabled, true);
+  const next = worker(fetchAsset, manifest, first.storage);
+  assert.equal((await next.message("auto")).available, false);
+  assert.equal(requests.length, 2);
+  assert.equal((await next.message("prepare")).disabled, false);
+  assert.equal((await next.message("auto")).available, true);
+  assert.equal(requests.length, 4);
+});
+
+test("failed automatic verification is retryable and cannot publish a partial shell", async () => {
+  let broken = true;
+  const page = worker(async request =>
+    new Response(!broken && request.url.endsWith(".wasm") ? "wasm" : "html"));
+  assert.equal((await page.message("auto")).error, true);
+  assert.equal((await page.message("status")).available, false);
+  broken = false;
+  assert.equal((await page.message("auto")).available, true);
+  assert.equal(page.route("/api/cloud/check"), undefined);
+  assert.equal(page.route("/cloud-check.js"), undefined);
+  page.storage.get("diff-shell-" + manifest.version).delete(origin + "/.diff-shell-manifest");
+  await assert.rejects(worker(async () => { throw Error("offline"); }, manifest, page.storage)
+    .route("/assets/diff_wasm_bg-old.wasm"), /offline/);
+});
+
+test("prepared subresources require only a commit marker and their own cache entry", async () => {
+  const page = worker(async request => new Response(request.url.endsWith(".wasm") ? "wasm" : "html"));
+  assert.ok((await page.message("auto")).available);
+  const before = page.matches;
+  assert.equal(await (await page.route("/assets/diff_wasm_bg-old.wasm")).text(), "wasm");
+  assert.equal(page.matches - before, 2);
 });

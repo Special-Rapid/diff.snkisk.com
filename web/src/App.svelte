@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { compareInCloud } from "./cloud";
+  const isolated = import.meta.env.MODE === "isolated";
   import { tick } from "svelte";
   import { readProof } from "./messages";
   import { requestRanges, verificationFor } from "./assist";
@@ -29,7 +29,7 @@
   let allowButton = $state<HTMLButtonElement>();
   let compareButton: HTMLButtonElement;
   let sent = $state<"" | "本文" | "行ID">("");
-  const verificationOrigin = verificationFor(location.origin);
+  const verificationOrigin = isolated ? null : verificationFor(location.origin);
   const jobsAvailable = import.meta.env.VITE_CONTAINER_JOBS === "true" && !!verificationOrigin;
 
   function acceptProof(event: MessageEvent<unknown>) {
@@ -40,7 +40,7 @@
   }
 
   async function offer(body: Uint8Array<ArrayBuffer>, side: number, signal: AbortSignal, full?: Inputs) {
-    if (!verificationOrigin || signal.aborted || !navigator.onLine) return null;
+    if (isolated || !verificationOrigin || signal.aborted || !navigator.onLine) return null;
     const proof = await new Promise<string>((resolve) => {
       let timer: ReturnType<typeof setTimeout> | undefined;
       const cancel = () => decide("");
@@ -74,6 +74,8 @@
     message = "クラウドの受付を確認しています。";
     try {
       if (full) {
+        const { compareInCloud } = await import("./cloud");
+        signal.throwIfAborted();
         return await compareInCloud(mode, full, signal, proof, () => {
           sent = "本文";
           message = "本文を送信してクラウドで比較しています。";
@@ -100,6 +102,12 @@
     result = null;
     message = "";
     failed = false;
+  }
+
+  function clearInputs() {
+    invalidate();
+    text = { base: "", left: "", right: "" };
+    files = { base: null, left: null, right: null };
   }
 
   function setMode(value: Mode) {
@@ -158,7 +166,7 @@
   }
 </script>
 
-<svelte:window onmessage={acceptProof} />
+<svelte:window onmessage={acceptProof} onpagehide={() => { if (isolated) clearInputs(); }} />
 
 <div class="workspace">
   <header class="masthead">
@@ -188,17 +196,22 @@
         <button class="primary" type="button" bind:this={compareButton} onclick={() => running ? running.abort() : run()}>
           {running ? "取り消す" : "比較する"}
         </button>
-        <label class="processing">処理方法
-          <select bind:value={setting} onchange={invalidate}>
-            <option value="local">端末内のみ</option>
-            <option value="auto">自動（大容量で提案）</option>
-            <option value="assist">クラウド補助を試す</option>
-            {#if jobsAvailable}<option value="full">クラウドで比較（本文を送信）</option>{/if}
-          </select>
-        </label>
+        {#if isolated}
+          <span>隔離検証用・端末内のみ</span>
+          <button type="button" onclick={clearInputs}>入力と結果を消去</button>
+        {:else}
+          <label class="processing">処理方法
+            <select bind:value={setting} onchange={invalidate}>
+              <option value="local">端末内のみ</option>
+              <option value="auto">自動（大容量で提案）</option>
+              <option value="assist">クラウド補助を試す</option>
+              {#if jobsAvailable}<option value="full">クラウドで比較（本文を送信）</option>{/if}
+            </select>
+          </label>
+        {/if}
         <button type="button" onclick={example}>サンプル</button>
       </div>
-      <OfflineControl />
+      {#if !isolated}<OfflineControl />{/if}
       <span class="encoding">文字コード：UTF-8</span>
     </div>
     {#if consent}

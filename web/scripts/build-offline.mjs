@@ -16,6 +16,8 @@ const files = (await readdir(new URL("assets/", dist), { withFileTypes: true }))
     }
     return "/assets/" + file.name;
   })
+  // Cloud uploads require a live connection and fresh consent.
+  .filter(path => !path.startsWith("/assets/cloud-"))
   .sort();
 if (![".css", ".js", ".wasm"].every((extension) => files.some((file) => file.endsWith(extension)))
     || !files.some((file) => file.includes("/engine.worker-"))) {

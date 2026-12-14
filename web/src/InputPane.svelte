@@ -51,6 +51,7 @@
         {id}
         value={text}
         placeholder="テキストを貼り付け"
+        autocomplete="off"
         spellcheck="false"
         wrap="off"
         oninput={(event) => ontext(event.currentTarget.value)}

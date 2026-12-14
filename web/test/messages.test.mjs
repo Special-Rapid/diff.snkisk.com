@@ -20,11 +20,15 @@ test("only the matching channel can complete the pending check", () => {
 test("a broken cache reply cannot claim offline availability", () => {
   const cached = { available: false, retained: true, version: "one" };
   for (const value of [undefined, false, [], null, {}, { error: true }, { ...cached, error: true },
-    { ...cached, available: "false" }, { ...cached, version: 1 }, { ...cached, retained: 0 }]) {
+    { ...cached, available: "false" }, { ...cached, disabled: "false" },
+    { ...cached, version: 1 }, { ...cached, retained: 0 }]) {
     assert.equal(readCacheState(value), null);
     assert.equal(cacheChanged(value), false);
   }
   assert.deepEqual(readCacheState({ ...cached, extra: "unused" }), cached);
+  for (const disabled of [true, false]) {
+    assert.deepEqual(readCacheState({ ...cached, disabled }), { ...cached, disabled });
+  }
   assert.equal(cacheChanged({ type: "diff-cache-changed" }), true);
 });
 
