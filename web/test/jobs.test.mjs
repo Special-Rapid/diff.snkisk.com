@@ -44,6 +44,26 @@ test("refused, mismatched and cancelled admissions do not upload a byte", async 
   }
 });
 
+test("only the reserved comparison can release its result", async t => {
+  for (const change of [null, { id: "other" }, { mode: 3 }, { phase: ["ready"] }, { phase: "unknown" }]) {
+    const events = [];
+    const mock = t.mock.method(globalThis, "fetch", async (url, init) => {
+      events.push(url.split("/").pop());
+      if (url === "/api/jobs") {
+        const { id, mode } = JSON.parse(init.body);
+        return Response.json({ id, mode, phase: "uploading" }, { status: 201 });
+      }
+      if (url.endsWith("/status")) {
+        return Response.json(change && { id: url.split("/")[3], mode: 2, phase: "ready", ...change });
+      }
+      return new Response();
+    });
+    await assert.rejects(compareInCloud(2, inputs, new AbortController().signal, "proof", () => {}));
+    assert.deepEqual(events, ["jobs", "left", "right", "compare", "status", "cancel"]);
+    mock.mock.restore();
+  }
+});
+
 test("bounded uploads omit filenames, validate results and always request cleanup", async t => {
   for (const size of [4, 12, 67108868]) {
     const events = [];
@@ -62,7 +82,7 @@ test("bounded uploads omit filenames, validate results and always request cleanu
         assert.equal(init.body.name,undefined);
         assert.equal(init.body.type,"application/octet-stream");
       }
-      if(url.endsWith("/status"))return Response.json({phase:"ready"});
+      if(url.endsWith("/status"))return Response.json({id:url.split("/")[3],mode:3,phase:"ready"});
       if(url.endsWith("/result"))return new Response(new Uint8Array(4),{headers:{
         "Content-Length":String(size),"Content-Type":"application/octet-stream",
       }});

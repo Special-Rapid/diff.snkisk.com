@@ -14,6 +14,13 @@ async function fetchCloud(path: string, options: RequestInit = {}): Promise<Resp
   return response;
 }
 
+function jobPhase(value: unknown, id: string, mode: Mode) {
+  if (!value || typeof value !== "object" || Array.isArray(value) ||
+      !("id" in value) || value.id !== id || !("mode" in value) || value.mode !== mode ||
+      !("phase" in value) || typeof value.phase !== "string") return null;
+  return value.phase;
+}
+
 function pause(ms: number, signal: AbortSignal) {
   signal.throwIfAborted();
   return new Promise<void>((resolve, reject) => {
@@ -68,8 +75,8 @@ export async function compareInCloud(mode: Mode, inputs: Inputs, cancellation: A
       headers: { ...authorization, "Content-Type": "application/json" }, signal,
     });
     if (reservation.status !== 201) throw new Error("受付を確認できませんでした。");
-    const receipt = await reservation.json();
-    if (receipt.id !== id || receipt.mode !== mode || receipt.phase !== "uploading") {
+    const receipt: unknown = await reservation.json();
+    if (jobPhase(receipt, id, mode) !== "uploading") {
       throw new Error("受付内容が一致しません。");
     }
     signal.throwIfAborted();
@@ -84,9 +91,9 @@ export async function compareInCloud(mode: Mode, inputs: Inputs, cancellation: A
     await fetchCloud(jobUrl + "/compare", { method: "POST", headers: authorization, signal });
     for (;;) {
       const response = await fetchCloud(jobUrl + "/status", { headers: authorization, signal });
-      const job = await response.json();
-      if (job.phase === "ready") break;
-      if (job.phase !== "queued" && job.phase !== "running") {
+      const phase = jobPhase(await response.json(), id, mode);
+      if (phase === "ready") break;
+      if (phase !== "queued" && phase !== "running") {
         throw new Error("クラウド処理は完了しませんでした。");
       }
       await pause(1500, signal);

@@ -4,6 +4,7 @@ import { WorkflowEntrypoint } from "cloudflare:workers";
 import type { WorkflowEvent, WorkflowStep } from "cloudflare:workers";
 import { admissionConfigured, networkKey, verifyVisitor } from "./admission.ts";
 import type { AdmissionSettings } from "./admission.ts";
+import { jobIdFormat } from "./job-record.ts";
 import { JobStore } from "./job-store.ts";
 import { DiffContainer } from "./container.ts";
 import { IO_TIMEOUT, manifest, slots } from "./state.ts";
@@ -25,7 +26,6 @@ interface Environment extends AdmissionSettings {
 }
 interface Payload { jobId: string }
 
-const jobIdFormat = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 const responseHeaders = { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" };
 
 function json(status: number, body: unknown): Response {
@@ -196,7 +196,8 @@ export function createWorker(verify = verifyVisitor): ExportedHandler<Environmen
             url.pathname.startsWith("/api/jobs/")) {
           return await api(request, url, env, verify);
         }
-        return await lineWorker.fetch!(request, env, ctx);
+        if (!lineWorker.fetch) return json(503, { error: "cloud_unavailable" });
+        return await lineWorker.fetch(request, env, ctx);
       } catch {
         return json(503, { error: "cloud_unavailable" });
       }

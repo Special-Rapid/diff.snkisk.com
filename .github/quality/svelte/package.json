@@ -1,0 +1,10 @@
+{
+  "name": "diff-component-safety",
+  "private": true,
+  "type": "module",
+  "devDependencies": {
+    "svelte": "5.60.2",
+    "svelte-eslint-parser": "1.13.0",
+    "typescript": "6.0.3"
+  }
+}

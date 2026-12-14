@@ -3,9 +3,9 @@ import {
   acceptResult, acceptUpload, cancel, claim, fail, JOB_LIFETIME, newJob, permitUpload, queue, view,
 } from "./state.ts";
 import type { Job, Mode, Slot } from "./state.ts";
+import { readJob, sameInputs, type JobRow } from "./job-record.ts";
 
 type Sizes = Partial<Record<Slot, number>>;
-type Row = { record: string };
 
 const concurrency = 4;
 const daily = 40;
@@ -23,8 +23,8 @@ export class JobStore extends DurableObject<CloudEnv> {
   }
 
   private get(id: string): Job | undefined {
-    const [row] = this.ctx.storage.sql.exec<Row>("SELECT record FROM jobs WHERE id = ?", id).toArray();
-    return row ? JSON.parse(row.record) : undefined;
+    const [row] = this.ctx.storage.sql.exec<JobRow>("SELECT id, phase, created, record FROM jobs WHERE id = ?", id).toArray();
+    return row ? readJob(row, concurrency) : undefined;
   }
 
   private save(job: Job): void {
@@ -58,8 +58,7 @@ export class JobStore extends DurableObject<CloudEnv> {
 
   findAdmission(id: string, hash: string, mode: Mode, sizes: Sizes) {
     const existing = this.authorized(id, hash);
-    if (!existing || mode !== existing.mode
-      || Object.entries(sizes).some(([slot, bytes]) => existing.uploads[slot as Slot]?.bytes !== bytes)) return null;
+    if (!existing || !sameInputs(existing, mode, sizes)) return null;
     return view(existing, Date.now());
   }
 
@@ -69,8 +68,7 @@ export class JobStore extends DurableObject<CloudEnv> {
     return this.ctx.storage.transactionSync(() => {
       const existing = this.get(id);
       if (existing) {
-        if (existing.hash !== hash || mode !== existing.mode
-          || Object.entries(sizes).some(([slot, bytes]) => existing.uploads[slot as Slot]?.bytes !== bytes)) {
+        if (existing.hash !== hash || !sameInputs(existing, mode, sizes)) {
           return { status: "unavailable" as const };
         }
         return { status: "accepted" as const, job: view(existing, now) };
@@ -81,8 +79,8 @@ export class JobStore extends DurableObject<CloudEnv> {
         now - proofLifetime, proofHash,
       ).one().count;
       if (usedProof) return { status: "proof_used" as const };
-      const active = sql.exec<Row>("SELECT record FROM jobs WHERE phase != 'cleaned'").toArray();
-      const occupied = new Set(active.map(row => (JSON.parse(row.record) as Job).containerSlot));
+      const active = sql.exec<JobRow>("SELECT id, phase, created, record FROM jobs WHERE phase != 'cleaned'").toArray();
+      const occupied = new Set(active.map(row => readJob(row, concurrency).containerSlot));
       const slot = Array.from({ length: concurrency }, (_, i) => i).find(i => !occupied.has(i));
       const used = sql.exec<{ count: number }>("SELECT count(*) AS count FROM jobs WHERE created >= ?", now - day).one().count;
       const narrow = sql.exec<{ count: number }>(
@@ -160,10 +158,18 @@ export class JobStore extends DurableObject<CloudEnv> {
   async alarm() {
     const now = Date.now();
     const sql = this.ctx.storage.sql;
-    const rows = sql.exec<Row>("SELECT record FROM jobs").toArray();
+    const rows = sql.exec<JobRow>("SELECT id, phase, created, record FROM jobs").toArray();
     let next = now + day;
     for (const row of rows) {
-      const job: Job = JSON.parse(row.record);
+      let job: Job;
+      try {
+        job = readJob(row, concurrency);
+      } catch {
+        // Never derive a deletion prefix from a damaged record. Keep the
+        // independent bucket lifecycle and continue sweeping valid rows.
+        next = Math.min(next, now + recheckInterval);
+        continue;
+      }
       if (job.expires > now && !["cancelled", "failed"].includes(job.phase)) {
         next = Math.min(next, job.expires);
         continue;

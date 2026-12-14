@@ -1,6 +1,7 @@
 <script lang="ts">
   const isolated = import.meta.env.MODE === "isolated";
   import { tick } from "svelte";
+  import { readProof } from "./messages";
   import { requestRanges, verificationFor } from "./assist";
   import InputPane from "./InputPane.svelte";
   import OfflineControl from "./OfflineControl.svelte";
@@ -31,12 +32,11 @@
   const verificationOrigin = isolated ? null : verificationFor(location.origin);
   const jobsAvailable = import.meta.env.VITE_CONTAINER_JOBS === "true" && !!verificationOrigin;
 
-  function acceptProof(event: MessageEvent) {
+  function acceptProof(event: MessageEvent<unknown>) {
     if (!verify || event.origin !== verificationOrigin || !frame?.contentWindow ||
-        event.source !== frame.contentWindow || event.data?.channel !== verify) return;
-    const proof = event.data.proof;
-    consent?.decide(event.data.type === "cloud-check-ok" && typeof proof === "string" &&
-      proof.length <= 2048 ? proof : "");
+        event.source !== frame.contentWindow) return;
+    const proof = readProof(event.data, verify);
+    if (proof !== null) consent?.decide(proof);
   }
 
   async function offer(body: Uint8Array<ArrayBuffer>, side: number, signal: AbortSignal, full?: Inputs) {
@@ -186,8 +186,8 @@
           {label}
           text={text[revision]}
           file={files[revision]}
-          ontext={(value) => setText(revision, value)}
-          onfile={(value) => setFile(revision, value)}
+          ontext={(value: string) => setText(revision, value)}
+          onfile={(value: File | null) => setFile(revision, value)}
         />
       {/each}
     </div>

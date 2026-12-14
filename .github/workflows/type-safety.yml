@@ -1,0 +1,94 @@
+name: Type safety
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_call:
+    inputs:
+      base:
+        description: Optional base commit for a caller without a pull request or push event
+        type: string
+        required: false
+  workflow_dispatch:
+    inputs:
+      base:
+        description: Full commit SHA to compare against
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: types-${{ github.repository }}-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verification:
+    name: Typecheck, typed lint and type tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Pin comparison
+        id: pin
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before || inputs.base }}
+          PR: ${{ github.event_name == 'pull_request' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ && "$(git rev-parse HEAD)" = "$HEAD_SHA" ]]
+          [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ && "$BASE_SHA" != 0000000000000000000000000000000000000000 ]]
+          git cat-file -e "$BASE_SHA^{commit}"
+          if [[ "$PR" == true ]]; then BASE_SHA=$(git merge-base "$BASE_SHA" "$HEAD_SHA"); fi
+          printf 'base=%s\nhead=%s\n' "$BASE_SHA" "$HEAD_SHA" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22.24.0'
+          package-manager-cache: false
+      - uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
+        if: hashFiles('supabase/functions/deno.lock') != ''
+        with:
+          deno-version: '2.9.9'
+      - name: Install isolated analyzer
+        run: npm ci --prefix .github/quality --ignore-scripts --no-audit --no-fund
+      - name: Project typecheck
+        id: application
+        run: bash .github/quality/typecheck.sh
+        env:
+          WRANGLER_SEND_METRICS: 'false'
+      - name: Type tests
+        id: contracts
+        run: node .github/quality/type-test.mjs
+      - name: Typed lint and coverage
+        id: lint
+        env:
+          BASE: ${{ steps.pin.outputs.base }}
+          HEAD_SHA: ${{ steps.pin.outputs.head }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+          git diff --exit-code --quiet HEAD -- '*.ts' '*.tsx' '*.mts' '*.cts' '*tsconfig*.json' .github/quality/
+          node --max-old-space-size=4096 .github/quality/guard.mjs . ci "$BASE" > "$RUNNER_TEMP/type-safety.json"
+      - name: Summarize checks
+        if: success() || failure()
+        env:
+          APP_RESULT: ${{ steps.application.outcome }}
+          CONTRACT_RESULT: ${{ steps.contracts.outcome }}
+          LINT_RESULT: ${{ steps.lint.outcome }}
+          EXPECTED_HEAD: ${{ steps.pin.outputs.head }}
+          EXPECTED_BASE: ${{ steps.pin.outputs.base }}
+        run: node .github/quality/summary.mjs
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: (success() || failure()) && steps.lint.outcome != 'skipped'
+        with:
+          name: types-${{ steps.pin.outputs.head }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/type-safety.json
+          retention-days: 7
+          if-no-files-found: error

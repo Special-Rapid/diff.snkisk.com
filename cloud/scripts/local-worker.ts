@@ -5,8 +5,9 @@ const worker = createWorker(async (proof) => proof === "XXXX.DUMMY.TOKEN.XXXX" |
 
 export default {
   fetch(request, env, ctx) {
-    const local = new Request(request);
+    const local = new Request<unknown, IncomingRequestCfProperties<unknown>>(request);
     local.headers.set("CF-Connecting-IP", "192.0.2." + (request.headers.get("X-Fixture") ?? "1"));
-    return worker.fetch!(local, env, ctx);
+    if (!worker.fetch) throw new Error("Missing local fetch handler");
+    return worker.fetch(local, env, ctx);
   },
 } satisfies typeof worker;

@@ -67,6 +67,13 @@ Unicode scalar values) before requesting comparison. Retrieve only verified
 edit coordinates. Three-way results prefix the two edit streams with the
 little-endian uint32 byte length of the first stream.
 
+JobStore checks the stored JSON against its SQLite ID, creation time and
+phase before using the record. Older rows without quota hashes or container
+slots can still expire or be cancelled. A damaged record cannot authorize
+another admission under that ID or supply a deletion prefix. The alarm skips
+it, rechecks it later and continues cleaning other jobs. Keep the independent
+bucket expiration rule in place.
+
 Access ends after 15 minutes or cancellation. The client requests cancellation
 after retrieval. Cleanup allows two minutes for outstanding writes and retries
 failed deletes. Storage deletion is asynchronous. Keep the alarm handler and

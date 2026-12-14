@@ -81,3 +81,53 @@ jobs:
             tail -120 "$RUNNER_TEMP/diff-cloud.log"
             exit 1
           fi
+
+  components:
+    name: Svelte component safety
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Pin comparison
+        id: pin
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          PR: ${{ github.event_name == 'pull_request' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ && "$(git rev-parse HEAD)" = "$HEAD_SHA" ]]
+          [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ && "$BASE_SHA" != 0000000000000000000000000000000000000000 ]]
+          git cat-file -e "$BASE_SHA^{commit}"
+          if [[ "$PR" == true ]]; then BASE_SHA=$(git merge-base "$BASE_SHA" "$HEAD_SHA"); fi
+          printf 'base=%s\nhead=%s\n' "$BASE_SHA" "$HEAD_SHA" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22.24.0'
+          package-manager-cache: false
+      - name: Install the component parser and project declarations
+        run: |
+          npm ci --prefix .github/quality --ignore-scripts --no-audit --no-fund
+          npm ci --prefix .github/quality/svelte --ignore-scripts --no-audit --no-fund
+          npm ci --prefix web --ignore-scripts --no-audit --no-fund
+      - name: Verify detection
+        run: node --test .github/quality/svelte/components.test.mjs
+      - name: Check components
+        id: components
+        env:
+          BASE: ${{ steps.pin.outputs.base }}
+        run: |
+          git diff --exit-code --quiet HEAD -- '*.svelte' .github/quality/
+          node .github/quality/svelte/components.mjs "$BASE" > "$RUNNER_TEMP/svelte-safety.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: (success() || failure()) && steps.components.outcome != 'skipped'
+        with:
+          name: components-${{ steps.pin.outputs.head }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/svelte-safety.json
+          retention-days: 7
+          if-no-files-found: error

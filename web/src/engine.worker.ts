@@ -6,7 +6,10 @@ const lineBudget = 10_000_000;
 
 function ask(body: Uint8Array, side: number): Promise<Uint32Array | null> {
   return new Promise((resolve) => {
-    self.onmessage = ({ data }) => resolve(data.reply);
+    self.onmessage = ({ data }: MessageEvent<unknown>) => {
+      const reply = data && typeof data === "object" && "reply" in data ? data.reply : null;
+      resolve(reply instanceof Uint32Array ? reply : null);
+    };
     self.postMessage({ body, side }, { transfer: [body.buffer] });
   });
 }
