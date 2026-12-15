@@ -8,7 +8,7 @@
   "assets": {
     "directory": "../web/dist",
     "run_worker_first": [
-      "/api/*"
+      "/api/*", "/admin"
     ]
   },
   "vars": {
