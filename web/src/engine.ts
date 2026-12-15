@@ -103,28 +103,39 @@ export function selectedRanges(result: Comparison, index: number): Record<Revisi
   return mergeBlock(result.ranges, index);
 }
 
-export async function preview(input: Blob, [start, end]: Range) {
-  const limit = 4096;
-  const prefix = Math.max(0, start - 1024);
-  const suffix = Math.min(input.size, end + 1024);
-  const decode = async (begin: number, finish: number) => {
-    const bytes = new Uint8Array(await input.slice(begin, finish).arrayBuffer());
-    let first = 0;
-    // The excerpt can begin in the middle of a UTF-8 code point.
-    for (const byte of bytes) {
-      if ((byte & 0xc0) !== 0x80) break;
-      first += 1;
-    }
-    // Streaming mode with a local decoder omits an incomplete trailing code point.
-    const decoder = new TextDecoder("utf-8", { ignoreBOM: true, fatal: true });
-    return decoder.decode(bytes.subarray(first), { stream: true });
-  };
+// Unchanged text is identical across revisions. Read it once, stopping at
+// the neighboring changes even when an insertion has an empty base range.
+export function contextRanges(result: Comparison, edits: Uint32Array, active: number) {
+  const side = result.mode === 2 ? "left" : "base";
+  const input = result.inputs[side];
+  const range = (index: number) => selectedRanges(result, index)[side];
+  const previous = edits[active - 1], current = edits[active], next = edits[active + 1];
+  const [start, end] = current === undefined ? [input.size, input.size] : range(current);
   return {
-    before: (await decode(prefix, start)).split("\n").slice(-5).join("\n"),
-    changed: await decode(start, Math.min(end, start + limit)),
-    after: (await decode(end, suffix)).split("\n").slice(0, 5).join("\n"),
-    truncated: end - start > limit,
+    before: input.slice(previous === undefined ? 0 : range(previous)[1], start),
+    after: input.slice(end, next === undefined ? input.size : range(next)[0]),
   };
+}
+
+export const pageSize = 4096;
+
+export async function contextPage(input: Blob, page: number) {
+  // Both adjacent pages round the same boundary down to a UTF-8 lead byte.
+  const start = page * pageSize;
+  const offset = Math.max(0, start - 3);
+  const bytes = new Uint8Array(await input.slice(offset, start + pageSize + 1).arrayBuffer());
+  function boundary(position: number) {
+    let index = Math.min(bytes.length, position - offset);
+    while (index > 0 && ((bytes[index] ?? 0) & 0xc0) === 0x80) index--;
+    return index;
+  }
+  const decoder = new TextDecoder("utf-8", { ignoreBOM: true, fatal: true });
+  return decoder.decode(bytes.subarray(boundary(start), boundary(start + pageSize)));
+}
+
+export async function preview(input: Blob, [start, end]: Range) {
+  const block = input.slice(start, end);
+  return { changed: await contextPage(block, 0), truncated: block.size > pageSize };
 }
 
 export function exportDifference(ranges: Uint32Array): Blob {

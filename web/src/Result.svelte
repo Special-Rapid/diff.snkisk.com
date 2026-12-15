@@ -1,5 +1,7 @@
 <script lang="ts">
-  import { changedBlocks, download, exportDifference, mergeBlock, preview, selectedRanges } from "./engine";
+  import Context from "./Context.svelte";
+  import { wordDiff } from "./words";
+  import { contextRanges, changedBlocks, download, exportDifference, mergeBlock, preview, selectedRanges } from "./engine";
   import type { Comparison, Revision } from "./engine";
 
   let { result }: { result: Comparison } = $props();
@@ -26,6 +28,11 @@
   }
 
   const edits = $derived(changedBlocks(result));
+  let omit = $state(true);
+  let words = $state(true);
+  const context = $derived(omit ? undefined : contextRanges(result, edits, active));
+  const formatted = $derived(showMarkdown && !!markdownModule);
+  const highlights = $derived(words && !formatted ? wordDiff(snippets) : undefined);
   const index = $derived(edits[active]);
   const revisions = $derived<Revision[]>(result.mode === 2 ? ["left", "right"] : ["base", "left", "right"]);
   const conflictCount = $derived.by(() => {
@@ -90,6 +97,10 @@
       <button type="button" class="primary" disabled={unresolved > 0} onclick={save}>保存</button>
     </div>
   </header>
+  <div class="display-options" role="group" aria-label="差分の表示">
+    <label><input type="checkbox" bind:checked={omit} />変更のない行を省略</label>
+    <label><input type="checkbox" bind:checked={words} disabled={formatted || !edits.length} />単語単位で強調</label>
+  </div>
   {#if edits.length > 0}
     {#if previewError}
       <p class="empty" role="alert">この範囲を読み取れませんでした。</p>
@@ -100,28 +111,36 @@
         <p class="empty" role="status">
           {#if markdownError}プレビューを開けませんでした。差分は原文で表示しています。
           {:else if !markdownModule}プレビューを読み込んでいます。
-          {:else}変更箇所の抜粋をMarkdownとして表示しています。
+          {:else}Markdownプレビュー中は単語の強調を休止します。
           {/if}
         </p>
       {/if}
+      {#if words && !formatted && !highlights}
+        <p class="limit" role="status">{typeof Intl.Segmenter !== "function" ? "このブラウザーでは単語を区切れません。" : "変更範囲が大きいため、この箇所は行単位で表示します。"}</p>
+      {/if}
+      {#if context}<Context input={context.before} preceding />{/if}
       <div class="diff-columns" class:three={result.mode === 3}>
         {#each snippets as part, number}
           <div class="diff-column">
             <div class="revision-title">{result.mode === 2 ? (number === 0 ? "変更前" : "変更後") : labels[part.revision]}</div>
-            <pre class="context">{part.before}</pre>
             <div class="change" class:removed={number === 0} class:added={number > 0}>
               <span aria-hidden="true">{number === 0 ? "−" : "+"}</span>
               {#if showMarkdown && markdownModule && part.changed}
                 <markdownModule.default text={part.changed} />
               {:else}
-                <pre>{part.changed || "（この側にテキストなし）"}</pre>
+                {@const runs = highlights?.[number]}
+                {#if runs && part.changed}
+                  <pre>{#each runs as run}{#if run.changed}<mark>{run.text}</mark>{:else}{run.text}{/if}{/each}</pre>
+                {:else}
+                  <pre>{part.changed || "（この側にテキストなし）"}</pre>
+                {/if}
               {/if}
             </div>
             {#if part.truncated}<p class="limit">表示は先頭4 KiBまで</p>{/if}
-            <pre class="context">{part.after}</pre>
           </div>
         {/each}
       </div>
+      {#if context}<Context input={context.after} />{/if}
       <footer class="result-footer" aria-live="polite">
         <span>変更 {active + 1} / {edits.length.toLocaleString("ja-JP")}</span>
         {#if conflict && index !== undefined}
@@ -141,5 +160,6 @@
     {/if}
   {:else}
     <p class="empty" role="status">比較したテキストに差分はありません。</p>
+    {#if context}<Context input={context.before} />{/if}
   {/if}
 </section>

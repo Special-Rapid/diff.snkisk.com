@@ -1,6 +1,8 @@
 # Local comparison workspace
 
-The Svelte interface keeps input files and pasted text in the current tab. A dedicated Worker runs the shared Rust engine. It receives transferable byte buffers and returns verified byte ranges. The visible result reads only the selected diff region and bounded surrounding context, regardless of the total file size.
+The Svelte interface keeps input files and pasted text in the current tab. A dedicated Worker runs the shared Rust engine. It receives transferable byte buffers and returns verified byte ranges. The viewer shows one change at a time. It hides unchanged lines by default. Turn off omission to read the shared text up to the neighboring changes, or the whole input for an identical pair, in UTF-8-safe 4 KiB pages.
+
+Word highlighting is independent and enabled by default in plain text. It uses Japanese word segmentation and longest common subsequences within the selected change. The base highlights changes from either side. A missing segmenter, a truncated change (over 4 KiB) or a comparison exceeding one million matrix cells falls back to line highlighting. Display settings never change the comparison or download.
 
 Two-way mode compares two inputs and exports the change ranges as JSON (UTF-8 byte offsets). Three-way mode presents unresolved conflicts as choices between base, left, and right and enables a complete merge download after all conflicts are resolved. Editing an input cancels any comparison and clears its previous result. The optional Markdown preview formats only the selected change excerpt. Raw HTML stays visible as text, links display their labels, and images display their alternative text. The original bytes are used for exports.
 
