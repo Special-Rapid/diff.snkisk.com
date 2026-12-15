@@ -1,0 +1,66 @@
+.trial { --line:#d1d9e0; --blue:#0969da; --green:#0969da; color:#1f2328; background:white; min-height:calc(100dvh - 48px); font-size:14px }
+.trial .sticky { position:sticky; top:0; z-index:1; background:white; box-shadow:0 1px var(--line) }
+.trial .top,.trial .controls,.trial .hint,.trial label,.trial .counts,.trial .arrows,.trial .layout,.trial-offline { display:flex; align-items:center; flex-wrap:wrap; gap:8px }
+.trial .top,.trial .controls,.trial .hint,.trial-offline { padding:7px 18px; gap:8px 18px; border-bottom:1px solid var(--line) }
+.trial h1 { font-size:20px; margin:0 16px 0 0; letter-spacing:-.6px }
+.trial button { border:1px solid transparent; padding:3px 8px; min-height:32px; min-block-size:32px; border-radius:5px; font-size:14px }
+.trial button:hover:not(:disabled) { background:#ddf4ff }
+.trial button:focus-visible,.trial input:focus-visible,.trial textarea:focus-visible { outline:2px solid var(--blue); outline-offset:-2px }
+.trial .counts strong { color:#116329 }
+.trial .counts b { color:#b42324 }
+.trial .meter { display:flex; gap:2px }
+.trial .meter i { background:#cf222e; width:10px; height:10px; border-radius:1px }
+.trial .meter .plus { background:#1a7f37 }
+.trial .arrows { gap:2px; border-inline:1px solid var(--line); padding-inline:8px }
+.trial .arrows button { font-size:20px; line-height:1 }
+.trial label { cursor:pointer; font-weight:550; min-height:32px }
+.trial input { appearance:none; margin:0; width:34px; height:20px; padding:3px; background:#767f8b; border-radius:16px; cursor:pointer }
+.trial input:checked { background:var(--blue) }
+.trial input::before { content:""; display:block; width:14px; height:14px; background:white; border-radius:50% }
+.trial input:checked::before { transform:translateX(14px) }
+.trial .save,.trial .layout { margin-left:auto }
+.trial .controls,.trial .headings,.trial-offline { background:#f6f8fa }
+.trial .controls { gap:4px 10px }
+.trial .controls strong { padding:0 20px 0 4px; border-right:1px solid var(--line); font-size:15px }
+.trial .controls button { color:var(--blue); font-weight:550 }
+.trial .layout { gap:0; border-radius:6px; border:1px solid var(--line) }
+.trial .layout button { padding-inline:18px; color:inherit }
+.trial button[aria-pressed="true"] { border-color:var(--blue); color:var(--blue); background:white; box-shadow:none }
+.trial .headings,.trial .pair,.trial .sources { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)) }
+.trial .headings span { padding:6px 18px; font-weight:600 }
+.trial .sources textarea { height:clamp(160px,33vh,420px); background:white; padding:12px; border-bottom:1px solid var(--line); resize:vertical }
+.trial .sources textarea:placeholder-shown { background:#fcfdff }
+.trial .headings span+span,.trial .sources textarea+textarea,.trial .pair>:nth-child(2) { border-left:1px solid var(--line) }
+.trial .pair.unified { grid-template-columns:minmax(0,1fr) }
+.trial .cell { display:grid; grid-template-columns:4.4em 1.6em minmax(0,1fr); font:14px/25px var(--mono) }
+.trial .unified .cell { grid-template-columns:4em 4em 1.6em minmax(0,1fr) }
+.trial .num { text-align:right; background:#f6f8fa; padding-right:10px; color:#57606a; user-select:none }
+.trial .old { background:#ffebe9 }
+.trial .newer { background:#dafbe1 }
+.trial .old .num,.trial .old mark { background:#ffcecb }
+.trial .newer .num,.trial .newer mark { background:#aceebb }
+.trial .sign { text-align:center; user-select:none }
+.trial .line { text-align:left; white-space:pre-wrap; overflow-wrap:anywhere; border:0; border-radius:0; padding:0 6px 0 0; font:inherit; min-block-size:25px; min-height:25px; cursor:text }
+.trial .line:disabled { opacity:1 }
+.trial .line:hover:not(:disabled) { background:rgb(9 105 218 / .06) }
+.trial .line small { color:#57606a; font:12px system-ui }
+.trial .current { box-shadow:inset 4px 0 var(--blue); outline:1px solid var(--blue); outline-offset:-1px }
+.trial .fold { display:block; width:100%; text-align:left; padding:6px 20px; border-block:1px solid #b6d7f8; border-radius:0; background:#ddf0ff; color:#0550ae; font-weight:550 }
+.trial .fold:hover:not(:disabled) { background:#c5e5ff }
+.trial .gap { background:#f6f8fa }
+.trial .inline textarea { background:white; height:90px; padding:4px; resize:vertical }
+.trial .primary:hover:not(:disabled) { background:#0550ae }
+.trial-offline { font-size:13px; justify-content:end }
+@media(max-width:760px) {
+  .trial .controls,.trial .top,.trial .hint { padding:5px 8px; gap:2px 8px }
+  .trial h1 { font-size:16px; margin:0 }
+  .trial .controls strong,.trial .meter { display:none }
+  .trial .controls button,.trial button,.trial label { font-size:13px; padding-inline:4px }
+  .trial .headings span { padding:6px }
+  .trial .cell { font:13px/22px var(--mono); grid-template-columns:2.6em 1em minmax(0,1fr) }
+  .trial .unified .cell { grid-template-columns:2.6em 2.6em 1em minmax(0,1fr) }
+  .trial .num { font-size:11px; padding-right:3px }
+  .trial .sources textarea { padding:6px; font-size:16px }
+}
+@media(max-height:530px) { .trial .sticky { position:static } }
+@media(forced-colors:active) { .trial input { appearance:auto } }

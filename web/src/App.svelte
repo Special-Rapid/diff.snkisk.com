@@ -9,6 +9,10 @@
   import { compare } from "./engine";
   import type { Comparison, Inputs, Mode, Revision } from "./engine";
 
+  import Split from "./Split.svelte";
+  let { split = false }: { split?: boolean } = $props();
+  let advanced = $state(false);
+
   const baseSample = "利用案内\n\n当サービスのご利用にあたってのご案内です。\n\nお支払い方法\nご利用料金のお支払いは、以下の方法からお選びいただけます。\n- クレジットカード（VISA、Mastercard、JCB）\n- 銀行振込\n- コンビニ決済\n\n詳細はヘルプをご確認ください。";
   const leftSample = baseSample.replace("- 銀行振込", "- 銀行振込（振込手数料はお客様のご負担）");
   const rightSample = baseSample.replace("Mastercard、JCB", "Mastercard、JCB、American Express")
@@ -17,6 +21,7 @@
   let mode = $state<Mode>(2);
   let text = $state<Record<Revision, string>>({ base: "", left: "", right: "" });
   let files = $state<Record<Revision, File | null>>({ base: null, left: null, right: null });
+  const showSplit = $derived(!isolated && split && !advanced && mode === 2 && !files.left && !files.right);
   let result = $state<Comparison | null>(null);
   let running = $state<AbortController | null>(null);
   let message = $state("");
@@ -27,7 +32,7 @@
   let verify = $state("");
   let frame = $state<HTMLIFrameElement>();
   let allowButton = $state<HTMLButtonElement>();
-  let compareButton: HTMLButtonElement;
+  let compareButton = $state<HTMLButtonElement>();
   let sent = $state<"" | "本文" | "行ID">("");
   const verificationOrigin = isolated ? null : verificationFor(location.origin);
   const jobsAvailable = import.meta.env["VITE_CONTAINER_JOBS"] === "true" && !!verificationOrigin;
@@ -49,7 +54,7 @@
         signal.removeEventListener("abort", cancel);
         consent = null;
         verify = "";
-        if (!signal.aborted) compareButton.focus();
+        if (!signal.aborted) compareButton?.focus();
         resolve(value);
       }
       signal.addEventListener("abort", cancel, { once: true });
@@ -168,12 +173,21 @@
 
 <svelte:window onmessage={acceptProof} onpagehide={() => { if (isolated) clearInputs(); }} />
 
+{#if !isolated && showSplit}
+  <Split {text} ontext={setText} more={() => { invalidate(); advanced = true; }} />
+  <div class="trial-offline"><OfflineControl /></div>
+{:else}
 <div class="workspace">
   <header class="masthead">
     <span class="wordmark">diff.snkisk.com</span>
     <span class="local-status">{sent ? sent + "の送信を試行済み" : "本文は端末内"}</span>
   </header>
   <main>
+    {#if split}
+      <button onclick={() => { invalidate(); advanced = false; }}
+        disabled={mode !== 2 || !!files.left || !!files.right}>左右エディターに戻る</button>
+      {#if mode !== 2 || files.left || files.right}<small>2-way にしてファイルを外すと戻れます。</small>{/if}
+    {/if}
     <h1>テキスト比較</h1>
     <nav aria-label="比較方式" class="tabs">
       <button type="button" aria-pressed={mode === 2} onclick={() => setMode(2)}>2-way</button>
@@ -249,3 +263,4 @@
     {/if}
   </main>
 </div>
+{/if}
