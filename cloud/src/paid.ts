@@ -14,6 +14,7 @@ import { publishInput, writeObject } from "./io.ts";
 export { JobStore, DiffContainer };
 
 interface Environment extends AdmissionSettings {
+  UI_MODE?: KVNamespace;
   CLOUD_ENABLED: string;
   JOB_INPUTS: R2Bucket;
   JOBS: DurableObjectNamespace<JobStore>;
@@ -192,6 +193,12 @@ export function createWorker(verify = verifyVisitor): ExportedHandler<Environmen
     async fetch(request, env, ctx) {
       try {
         const url = new URL(request.url);
+        if (url.pathname === "/api/ui-mode") {
+          if (request.method !== "GET" || url.origin !== env.APP_ORIGIN) return json(404, {});
+          const mode = await env.UI_MODE?.get("mode");
+          if (mode !== "classic" && mode !== "split" && mode !== "random") return json(503, {});
+          return new Response(mode, { headers: responseHeaders });
+        }
         if (url.pathname === "/api/cloud/status" || url.pathname === "/api/jobs" ||
             url.pathname.startsWith("/api/jobs/")) {
           return await api(request, url, env, verify);
