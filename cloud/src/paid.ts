@@ -1,4 +1,4 @@
-import { admin } from "./admin.ts";
+import { admin, isUiMode } from "./admin.ts";
 import adminHtml from "./admin.html";
 import { createWorker as createLineWorker, Compute } from "./index.ts";
 export { Compute };
@@ -202,7 +202,7 @@ export function createWorker(verify = verifyVisitor): ExportedHandler<Environmen
         if (url.pathname === "/api/ui-mode") {
           if (request.method !== "GET" || url.origin !== env.APP_ORIGIN) return json(404, {});
           const mode = await env.UI_MODE?.get("mode");
-          if (mode !== "classic" && mode !== "split" && mode !== "random") return json(503, {});
+          if (!isUiMode(mode)) return json(503, {});
           return new Response(mode, { headers: responseHeaders });
         }
         if (url.pathname === "/api/cloud/status" || url.pathname === "/api/jobs" ||

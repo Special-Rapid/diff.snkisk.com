@@ -19,6 +19,10 @@ function signingKeys(issuer: string) {
   return cached.keys;
 }
 
+export function isUiMode(value: unknown) {
+  return value === "random" || value === "per-load" || value === "classic" || value === "split";
+}
+
 async function authorized(request: Request, env: AdminSettings, keys?: JWTVerifyGetKey) {
   const { ADMIN_ISSUER: issuer, ADMIN_AUD: audience, ADMIN_EMAIL: owner } = env;
   const token = request.headers.get("Cf-Access-Jwt-Assertion");
@@ -56,7 +60,7 @@ export async function admin(request: Request, env: AdminSettings, html: string, 
   if (request.method !== "POST" || request.headers.get("Origin") !== url.origin
     || request.headers.get("Sec-Fetch-Site") === "cross-site") return error(403);
   const mode = request.headers.get("X-UI-Mode");
-  if (mode !== "random" && mode !== "classic" && mode !== "split") return error(400);
+  if (!isUiMode(mode)) return error(400);
   try {
     await env.UI_MODE.put("mode", mode);
     return new Response(null, { status: 204, headers });

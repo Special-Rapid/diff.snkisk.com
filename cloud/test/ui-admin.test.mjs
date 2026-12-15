@@ -39,4 +39,7 @@ test("loopback dashboard serializes commands and distinguishes propagation", asy
   release.resolve();
   assert.deepEqual(JSON.parse((await pending).body),{saved:"split",live:"random"});
   assert.equal(writes,1);
+  const fresh = await send("/per-load",valid);
+  assert.deepEqual(JSON.parse(fresh.body),{saved:"per-load",live:"random"});
+  assert.equal(writes,2);
 });

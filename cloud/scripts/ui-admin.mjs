@@ -6,7 +6,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 
 const address = "127.0.0.1:19872";
-const modes = ["random", "classic", "split"];
+const modes = ["random", "per-load", "classic", "split"];
 const cli = fileURLToPath(new URL("../node_modules/.bin/wrangler", import.meta.url));
 
 export function dashboard(store, published) {
