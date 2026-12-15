@@ -58,7 +58,7 @@
         const { ranges } = await compare(2, inputs, controller.signal);
         if (!controller.signal.aborted) result = { ...align(left, right, ranges), ranges };
       } catch {
-        if (!controller.signal.aborted) error = "自動比較できませんでした。詳細比較をお試しください。";
+        if (!controller.signal.aborted) error = "自動比較できませんでした。旧UIでお試しください。";
       }
     }, 220);
     return () => { clearTimeout(timer); controller.abort(); };
@@ -67,16 +67,6 @@
   function change(side: Side, value: string) {
     sourceMode = true;
     ontext(side, value);
-  }
-
-  async function paste(side: Side) {
-    sourceMode = true;
-    await tick();
-    const input = document.getElementById("trial-" + side);
-    if (input instanceof HTMLTextAreaElement) {
-      input.focus();
-      input.select();
-    }
   }
 
   function expand(start: number) {
@@ -134,15 +124,12 @@
     </div>
     <div class="controls">
       <strong>{text.left === guide.left && text.right === guide.right ? "サービス運用ガイド.md" : "テキスト比較"}</strong>
-      {#each sides as side}
-        <button disabled={!!editing} onclick={() => paste(side)}>{names[side]}の入力欄へ</button>
-      {/each}
       {#if empty}
         <button onclick={() => { sourceMode = false; ontext("left", guide.left); ontext("right", guide.right); }}>長文サンプル</button>
       {:else if showing}
         <button disabled={!!editing} onclick={() => sourceMode = true}>全文編集</button>
       {/if}
-      <button disabled={!!editing} onclick={more}>ファイル・3-way・詳細比較</button>
+      <button disabled={!!editing} onclick={more}>旧UIに移動</button>
       <div class="layout">
         <button disabled={!!editing} aria-pressed={!unified} onclick={() => unified = false}>左右</button>
         <button disabled={!!editing} aria-pressed={unified} onclick={() => unified = true}>統一</button>
@@ -165,7 +152,7 @@
       {/each}
     </div>
     <div class="hint" role="status">
-      {#if large}長文のため「詳細比較」で比較できます。<button onclick={more}>詳細比較を開く</button>
+      {#if large}この長さの文章は「旧UIに移動」から比較できます。
       {:else if error}{error}
       {:else if empty}左右に貼り付けると、端末内で自動比較します。
       {:else if result}<button class="primary" onclick={() => sourceMode = false}>編集を閉じる</button> 下の行を選んでも編集できます。
