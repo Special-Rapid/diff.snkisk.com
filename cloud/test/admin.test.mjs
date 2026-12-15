@@ -46,8 +46,8 @@ test("owner reads uncached HTML and can only replace the fixed key from this ori
     {url:"https://other.example.org/admin"},{url:origin+"/admin/"}]) assert.equal((await send(args)).status,403);
   assert.equal((await send({mode:"other"})).status,400);
   assert.deepEqual(writes,[]);
-  for (const mode of ["split","random","random","classic"]) assert.equal((await send({mode})).status,204);
-  assert.deepEqual(writes,["split","random","random","classic"].map(mode=>["mode",mode]));
+  for (const mode of ["split","per-load","random","random","classic"]) assert.equal((await send({mode})).status,204);
+  assert.deepEqual(writes,["split","per-load","random","random","classic"].map(mode=>["mode",mode]));
   settings.UI_MODE.put = async () => { throw Error("storage unavailable"); };
   assert.equal((await send()).status,503);
 });

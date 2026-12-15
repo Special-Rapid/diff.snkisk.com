@@ -26,7 +26,8 @@ button:disabled{opacity:.55;cursor:default}
 <p>本番サイトを開く全員に適用されます。編集中の画面は再読み込みまで変わりません。</p>
 <p id="status" role="status">配信状況を確認中…</p>
 <fieldset disabled aria-label="配信方法">
-<label><input type="radio" name="mode" value="random"><span>ランダム<small>既存UIと新UIを50%ずつ割り当て、ブラウザーごとに維持します。</small></span></label>
+<label><input type="radio" name="mode" value="random"><span>ランダム（ブラウザーごとに固定）<small>初回に50%ずつ抽選し、次回も同じUIを表示します。</small></span></label>
+<label><input type="radio" name="mode" value="per-load"><span>ランダム（開くたびに抽選）<small>再読み込みのたびに50%ずつ抽選します。同じUIが続くこともあります。</small></span></label>
 <label><input type="radio" name="mode" value="classic"><span>既存UIに固定<small>これまでの比較画面</small></span></label>
 <label><input type="radio" name="mode" value="split"><span>新UIに固定（A案）<small>変更前と変更後を左右に並べる比較画面</small></span></label>
 </fieldset>
@@ -34,7 +35,7 @@ button:disabled{opacity:.55;cursor:default}
 <p><small>反映には時間がかかることがあります。ここでは現在の接続先の配信状況を表示します。</small></p>
 </main>
 <script nonce="NONCE">
-const names = new Map([["random","ランダム"],["classic","既存UI"],["split","新UI"]]);
+const names = new Map([["random","ランダム（ブラウザーごとに固定）"],["per-load","ランダム（開くたびに抽選）"],["classic","既存UI"],["split","新UI"]]);
 const statusLine = document.querySelector("#status");
 const apply = document.querySelector("#apply"), refresh = document.querySelector("#refresh");
 const options = document.querySelector("fieldset");

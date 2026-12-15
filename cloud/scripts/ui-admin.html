@@ -12,14 +12,15 @@ input{margin-right:12px}button{font:inherit;padding:8px 14px;border-radius:6px;b
 <h1>比較画面の配信設定</h1>
 <p>全利用者が次にページを開くときに適用されます。編集中の画面は変わりません。</p>
 <p id="status" role="status">確認中…</p>
-<label><input type="radio" name="mode" value="random">ランダム（既存 50%・新UI 50%）</label>
+<label><input type="radio" name="mode" value="random">ランダム（ブラウザーごとに固定）</label>
+<label><input type="radio" name="mode" value="per-load">ランダム（開くたびに抽選）</label>
 <label><input type="radio" name="mode" value="classic">既存UIに固定</label>
 <label><input type="radio" name="mode" value="split">新UIに固定（添付A案・左右比較）</label>
 <p><button id="apply" disabled>全員に適用</button> <button id="refresh">再確認</button></p>
-<small>ランダムの割り当てはブラウザーごとに保持します。本文や操作履歴は収集しません。</small>
+<small>どちらの抽選も既存UIと新UIが50%ずつです。毎回抽選しても同じUIが続くことがあります。本文や操作履歴は収集しません。</small>
 </main>
 <script nonce="NONCE">
-const names = {random:"ランダム",classic:"既存UI",split:"新UI"};
+const names = {random:"ランダム（ブラウザーごとに固定）","per-load":"ランダム（開くたびに抽選）",classic:"既存UI",split:"新UI"};
 const statusLine = document.querySelector("#status");
 const apply = document.querySelector("#apply"), refresh = document.querySelector("#refresh");
 const radios = Array.from(document.querySelectorAll("input"));

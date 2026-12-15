@@ -10,12 +10,17 @@ function save(key: string, value: Variant) {
   try { localStorage.setItem(key, value); } catch { /* Private storage may be unavailable. */ }
 }
 
+function draw(): Variant {
+  return Math.random() < 0.5 ? "classic" : "split";
+}
+
 export function choose(mode: unknown): Variant {
   if (mode === "split" || mode === "classic") return mode;
+  if (mode === "per-load") return draw();
   if (mode !== "random") return read(lastKey) === "split" ? "split" : "classic";
   const prior = read(bucketKey);
   if (prior === "split" || prior === "classic") return prior;
-  const bucket = Math.random() < 0.5 ? "classic" : "split";
+  const bucket = draw();
   save(bucketKey, bucket);
   return bucket;
 }

@@ -89,7 +89,7 @@ fixture injects synthetic network identities and proofs. Never deploy it.
 
 ## UI distribution
 
-Bind a dedicated KV namespace as `UI_MODE` in the deployment configuration. Its single key `mode` accepts `classic`, `split` or `random`. The app origin serves a read-only GET at `/api/ui-mode`. Keep the dashboard outside the public asset directory.
+Bind a dedicated KV namespace as `UI_MODE` in the deployment configuration. Its single key `mode` accepts `classic`, `split`, `random` (sticky) or `per-load` (fresh draw). Before rolling back to a Worker without `per-load` support, switch to a supported value and check propagation. The app origin serves a read-only GET at `/api/ui-mode`. Keep the dashboard outside the public asset directory.
 
 Protect the exact `/admin` route with a self-hosted Cloudflare Access application, a single owner email policy and One-time PIN. Configure `ADMIN_ISSUER` (HTTPS team origin), `ADMIN_AUD` (application audience) and `ADMIN_EMAIL` in the private deployment configuration. Keep the Worker-first route in the asset settings. The Worker checks the signed application token on both GET and POST. Missing configuration denies access.
 
