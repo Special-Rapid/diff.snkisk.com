@@ -86,3 +86,11 @@ config with `node cloud/scripts/smoke-config.mjs "$TMPDIR/diff-test.json"`.
 Start Wrangler dev with --local, that config, fresh storage and port 19823.
 Run `node cloud/scripts/smoke.mjs 19823 --large` in another terminal. The
 fixture injects synthetic network identities and proofs. Never deploy it.
+
+## UI distribution
+
+Bind a dedicated KV namespace as `UI_MODE` in the deployment configuration. Its single key `mode` accepts `classic`, `split` or `random`. The app origin serves a read-only GET at `/api/ui-mode`. Keep the dashboard outside the public asset directory.
+
+On the trusted operator machine, put the namespace ID in the ignored file `.local/ab/id`. With project dependencies installed and Wrangler authenticated, run `node cloud/scripts/ui-admin.mjs` from the repository root. Open http://127.0.0.1:19872/ in a browser on that machine. Stop the server when finished. Only run it on a trusted single-user machine. Never forward its port.
+
+A single dashboard process serializes writes. Each write replaces one key. Repeating a value is idempotent and the latest stored value wins. The dashboard checks the saved value and one public edge separately. If a request times out or the values disagree, refresh status before retrying. Other edges may still be converging. To roll back the UI, select the classic layout. Existing tabs keep their current layout until reload.

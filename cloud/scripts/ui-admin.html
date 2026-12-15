@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>比較画面の配信設定</title>
+<style>
+body{font:16px/1.6 system-ui;color:#1f2328;background:#f6f8fa;margin:9vh auto;padding:0 20px;max-width:620px}
+main{border:1px solid #d1d9e0;background:white;padding:24px;border-radius:10px}h1{font-size:26px;margin:8px 0}
+label{display:block;border-bottom:1px solid #d1d9e0;padding:15px 0;cursor:pointer}
+input{margin-right:12px}button{font:inherit;padding:8px 14px;border-radius:6px;border:1px solid #d1d9e0;background:white;cursor:pointer}
+#apply{background:#0969da;color:white;border-color:#0969da}button:disabled{opacity:.55}small{color:#505965}
+</style>
+<small>diff.snkisk.com　/　管理画面</small><main>
+<h1>比較画面の配信設定</h1>
+<p>全利用者が次にページを開くときに適用されます。編集中の画面は変わりません。</p>
+<p id="status" role="status">確認中…</p>
+<label><input type="radio" name="mode" value="random">ランダム（既存 50%・新UI 50%）</label>
+<label><input type="radio" name="mode" value="classic">既存UIに固定</label>
+<label><input type="radio" name="mode" value="split">新UIに固定（添付A案・左右比較）</label>
+<p><button id="apply" disabled>全員に適用</button> <button id="refresh">再確認</button></p>
+<small>ランダムの割り当てはブラウザーごとに保持します。本文や操作履歴は収集しません。</small>
+</main>
+<script nonce="NONCE">
+const names = {random:"ランダム",classic:"既存UI",split:"新UI"};
+const statusLine = document.querySelector("#status");
+const apply = document.querySelector("#apply"), refresh = document.querySelector("#refresh");
+const radios = Array.from(document.querySelectorAll("input"));
+let current;
+function update() {apply.disabled = !radios.some(r => r.checked && r.value !== current);}
+async function sync(mode) {
+  apply.disabled = refresh.disabled = true;
+  radios.forEach(r => r.disabled = true);
+  statusLine.textContent = mode === "status" ? "確認中…" : "保存と反映を確認しています…";
+  try {
+    const res = await fetch("/"+mode, {method:"POST",headers:{"X-Admin":"NONCE"}});
+    if (!res.ok) throw Error();
+    const {saved,live} = await res.json();
+    current = saved;
+    radios.forEach(r => r.checked = r.value === saved);
+    statusLine.textContent = "保存値　"+(names[saved] || "未確認")+"　／　本番　"+(names[live] || "未確認")
+      + (mode !== "status" && saved !== mode ? "　保存を確認できません。再確認してください。" :
+         !saved || saved !== live ? "　反映待ちの可能性があります。時間をおいて再確認してください。" : "");
+  } catch { statusLine.textContent = "状態を確認できません。再確認するか、管理画面を開き直してください。"; }
+  finally {refresh.disabled = false; radios.forEach(r => r.disabled = false); update();}
+}
+radios.forEach(r => r.onchange = update);
+apply.onclick = () => sync(radios.find(r => r.checked).value);
+refresh.onclick = () => sync("status");
+sync("status");
+</script></html>
