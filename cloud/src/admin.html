@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="ja">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>比較画面の配信設定 · diff.snkisk.com</title>
+<style nonce="NONCE">
+body{margin:0;background:#f6f8fa;color:#1f2328;font:16px/1.6 system-ui,sans-serif}
+header{background:white;border-bottom:1px solid #d1d9e0;padding:14px 5%;font-weight:700}
+header span,small,p{color:#505965;font-weight:400}
+main{max-width:580px;margin:6vh auto;padding:0 18px}
+h1{font-size:clamp(22px,5vw,28px);margin:0}
+fieldset{padding:0;background:white;border:1px solid #b6bfc9;border-radius:8px;margin:24px 0 16px;min-width:0}
+label{display:flex;gap:12px;padding:16px;cursor:pointer;align-items:center}
+label+label{border-top:1px solid #d1d9e0}
+label:has(:checked){background:#ddf4ff;box-shadow:inset 4px 0 #0969da}
+input{accent-color:#0969da;width:18px;height:18px;margin:0;flex:none}
+small{display:block;font-size:14px}
+button{font:inherit;padding:9px 16px;border-radius:6px;border:1px solid #b6bfc9;background:white;cursor:pointer}
+#apply{background:#0969da;color:white;border-color:#0969da;margin-right:8px}
+button:disabled{opacity:.55;cursor:default}
+#status{color:#1f2328;font-weight:600}
+</style>
+<header>diff.snkisk.com <span> / 管理画面</span></header>
+<main>
+<h1>比較画面の配信設定</h1>
+<p>本番サイトを開く全員に適用されます。編集中の画面は再読み込みまで変わりません。</p>
+<p id="status" role="status">配信状況を確認中…</p>
+<fieldset disabled aria-label="配信方法">
+<label><input type="radio" name="mode" value="random"><span>ランダム<small>既存UIと新UIを50%ずつ割り当て、ブラウザーごとに維持します。</small></span></label>
+<label><input type="radio" name="mode" value="classic"><span>既存UIに固定<small>これまでの比較画面</small></span></label>
+<label><input type="radio" name="mode" value="split"><span>新UIに固定（A案）<small>変更前と変更後を左右に並べる比較画面</small></span></label>
+</fieldset>
+<button id="apply" disabled>全員に適用</button><button id="refresh">再確認</button>
+<p><small>反映には時間がかかることがあります。ここでは現在の接続先の配信状況を表示します。</small></p>
+</main>
+<script nonce="NONCE">
+const names = new Map([["random","ランダム"],["classic","既存UI"],["split","新UI"]]);
+const statusLine = document.querySelector("#status");
+const apply = document.querySelector("#apply"), refresh = document.querySelector("#refresh");
+const options = document.querySelector("fieldset");
+const radios = Array.from(options.querySelectorAll("input"));
+let current, pending;
+function update() {
+  apply.disabled = options.disabled || !radios.some(r => r.checked && r.value !== current);
+}
+async function sync(mode) {
+  options.disabled = refresh.disabled = apply.disabled = true;
+  statusLine.textContent = mode ? "保存中…" : "配信状況を確認中…";
+  try {
+    if (mode) {
+      const res = await fetch("/admin", {method:"POST", headers:{"X-UI-Mode":mode},
+        redirect:"error", signal:AbortSignal.timeout(12000)});
+      if (res.status !== 204) throw Error();
+      pending = mode;
+    }
+    const res = await fetch("/api/ui-mode", {cache:"no-store", signal:AbortSignal.timeout(8000)});
+    const live = await res.text();
+    if (!res.ok || !names.has(live)) throw Error();
+    if (pending === live) pending = undefined;
+    current = pending || live;
+    radios.forEach(r => r.checked = r.value === current);
+    statusLine.textContent = (pending ? "保存済み　"+names.get(pending)+" ／ " : "") + "配信中　"+names.get(live);
+    options.disabled = false;
+  } catch {
+    statusLine.textContent = "状態を確認できません。再確認するか、画面を開き直してログインしてください。";
+  } finally {
+    refresh.disabled = false;
+    update();
+  }
+}
+options.onchange = update;
+apply.onclick = () => sync(radios.find(r => r.checked).value);
+refresh.onclick = () => sync();
+sync();
+</script>
+</html>

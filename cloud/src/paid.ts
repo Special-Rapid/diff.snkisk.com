@@ -1,3 +1,5 @@
+import { admin } from "./admin.ts";
+import adminHtml from "./admin.html";
 import { createWorker as createLineWorker, Compute } from "./index.ts";
 export { Compute };
 import { WorkflowEntrypoint } from "cloudflare:workers";
@@ -14,6 +16,9 @@ import { publishInput, writeObject } from "./io.ts";
 export { JobStore, DiffContainer };
 
 interface Environment extends AdmissionSettings {
+  ADMIN_ISSUER?: string;
+  ADMIN_AUD?: string;
+  ADMIN_EMAIL?: string;
   UI_MODE?: KVNamespace;
   CLOUD_ENABLED: string;
   JOB_INPUTS: R2Bucket;
@@ -193,6 +198,7 @@ export function createWorker(verify = verifyVisitor): ExportedHandler<Environmen
     async fetch(request, env, ctx) {
       try {
         const url = new URL(request.url);
+        if (url.pathname === "/admin") return admin(request, env, adminHtml);
         if (url.pathname === "/api/ui-mode") {
           if (request.method !== "GET" || url.origin !== env.APP_ORIGIN) return json(404, {});
           const mode = await env.UI_MODE?.get("mode");
